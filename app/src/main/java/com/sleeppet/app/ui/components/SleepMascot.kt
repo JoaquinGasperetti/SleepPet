@@ -39,10 +39,21 @@ import com.sleeppet.app.ui.theme.MoonLavender
 import com.sleeppet.app.ui.theme.StarCyan
 import kotlin.math.sin
 
-/**
- * Mascota animada "Lumi" dibujada íntegramente en Jetpack Compose Canvas.
- * Sus expresiones, postura, aura, respiración y partículas cambian según el [PetMood].
- */
+fun moodAccentColor(mood: PetMood): Color = when (mood) {
+    PetMood.RADIANT -> DreamMint
+    PetMood.ENERGETIC -> Color(0xFF22D3EE)
+    PetMood.PEACEFUL -> Color(0xFF93C5FD)
+    PetMood.DREAMY -> Color(0xFFC084FC)
+    PetMood.RECOVERING -> Color(0xFF2DD4BF)
+    PetMood.HAPPY -> MoonLavender
+    PetMood.NOCTURNAL -> Color(0xFF818CF8)
+    PetMood.GROGGY -> Color(0xFFF59E0B)
+    PetMood.RESTLESS -> Color(0xFFFB923C)
+    PetMood.SLEEPY -> AmberYawn
+    PetMood.EXHAUSTED -> CoralTired
+    PetMood.WAITING -> StarCyan
+}
+
 @Composable
 fun SleepMascot(
     mood: PetMood,
@@ -59,11 +70,14 @@ fun SleepMascot(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (mood) {
-                    PetMood.RADIANT -> 1600
-                    PetMood.HAPPY -> 2200
-                    PetMood.SLEEPY -> 3200
-                    PetMood.EXHAUSTED -> 3800
-                    PetMood.NEUTRAL -> 2600
+                    PetMood.RADIANT, PetMood.ENERGETIC -> 1450
+                    PetMood.RESTLESS -> 1700
+                    PetMood.HAPPY, PetMood.DREAMY -> 2150
+                    PetMood.PEACEFUL, PetMood.RECOVERING -> 2600
+                    PetMood.NOCTURNAL, PetMood.GROGGY -> 2900
+                    PetMood.SLEEPY -> 3300
+                    PetMood.EXHAUSTED -> 3900
+                    PetMood.WAITING -> 2500
                 },
                 easing = LinearEasing
             ),
@@ -72,45 +86,43 @@ fun SleepMascot(
         label = "breath"
     )
 
-    val sparkleFloat by infinite.animateFloat(
+    val floatPhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2300, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "sparkle"
+        label = "float"
     )
 
     val tapBounce by animateFloatAsState(
-        targetValue = if (tapCount % 2 == 0) 1f else 1.07f,
+        targetValue = if (tapCount % 2 == 0) 1f else 1.08f,
         animationSpec = spring(dampingRatio = 0.4f, stiffness = 350f),
         label = "tap_bounce"
     )
 
-    val bodyTopColor = when (mood) {
-        PetMood.RADIANT -> Color(0xFF8EF0E0)
-        PetMood.HAPPY -> Color(0xFFA9B8FF)
-        PetMood.SLEEPY -> Color(0xFF9C93C4)
-        PetMood.EXHAUSTED -> Color(0xFF7B7691)
-        PetMood.NEUTRAL -> Color(0xFF8AA8D6)
+    val (bodyTop, bodyBottom) = when (mood) {
+        PetMood.RADIANT -> Color(0xFF8EF0E0) to Color(0xFF3B82F6)
+        PetMood.ENERGETIC -> Color(0xFF67E8F9) to Color(0xFF2563EB)
+        PetMood.PEACEFUL -> Color(0xFFBAE6FD) to Color(0xFF6366F1)
+        PetMood.DREAMY -> Color(0xFFE9D5FF) to Color(0xFF9333EA)
+        PetMood.RECOVERING -> Color(0xFF99F6E4) to Color(0xFF0F766E)
+        PetMood.HAPPY -> Color(0xFFA9B8FF) to Color(0xFF6B5CE7)
+        PetMood.NOCTURNAL -> Color(0xFF818CF8) to Color(0xFF312E81)
+        PetMood.GROGGY -> Color(0xFFFDE68A) to Color(0xFFB45309)
+        PetMood.RESTLESS -> Color(0xFFFDBA74) to Color(0xFF9A3412)
+        PetMood.SLEEPY -> Color(0xFF9C93C4) to Color(0xFF5E548E)
+        PetMood.EXHAUSTED -> Color(0xFF7B7691) to Color(0xFF474259)
+        PetMood.WAITING -> Color(0xFF8AA8D6) to Color(0xFF4D5E82)
     }
 
-    val bodyBottomColor = when (mood) {
-        PetMood.RADIANT -> Color(0xFF5A7CFF)
-        PetMood.HAPPY -> Color(0xFF6B5CE7)
-        PetMood.SLEEPY -> Color(0xFF5E548E)
-        PetMood.EXHAUSTED -> Color(0xFF474259)
-        PetMood.NEUTRAL -> Color(0xFF4D5E82)
-    }
-
-    val auraColor = when (mood) {
-        PetMood.RADIANT -> DreamMint.copy(alpha = 0.35f)
-        PetMood.HAPPY -> MoonLavender.copy(alpha = 0.28f)
-        PetMood.SLEEPY -> AmberYawn.copy(alpha = 0.18f)
-        PetMood.EXHAUSTED -> CoralTired.copy(alpha = 0.16f)
-        PetMood.NEUTRAL -> StarCyan.copy(alpha = 0.20f)
-    }
+    val auraColor = moodAccentColor(mood).copy(alpha = when (mood) {
+        PetMood.RADIANT, PetMood.ENERGETIC -> 0.36f
+        PetMood.DREAMY, PetMood.PEACEFUL -> 0.30f
+        PetMood.EXHAUSTED -> 0.16f
+        else -> 0.22f
+    })
 
     Box(
         modifier = modifier
@@ -127,18 +139,19 @@ fun SleepMascot(
             val cx = w / 2f
             val cy = h / 2f
 
-            val bobAmplitude = when (mood) {
-                PetMood.RADIANT -> h * 0.035f
-                PetMood.HAPPY -> h * 0.022f
-                PetMood.SLEEPY -> h * 0.012f
-                PetMood.EXHAUSTED -> h * 0.008f
-                PetMood.NEUTRAL -> h * 0.016f
+            val bobAmp = when (mood) {
+                PetMood.RADIANT, PetMood.ENERGETIC -> h * 0.038f
+                PetMood.DREAMY -> h * 0.028f
+                PetMood.HAPPY, PetMood.PEACEFUL, PetMood.RECOVERING -> h * 0.020f
+                PetMood.RESTLESS -> h * 0.015f
+                PetMood.EXHAUSTED -> h * 0.007f
+                else -> h * 0.012f
             }
-            val bobOffset = sin(breathPhase) * bobAmplitude
-            val breathScaleX = 1f + sin(breathPhase) * 0.025f
-            val breathScaleY = 1f - sin(breathPhase) * 0.02f
+            val bobOffset = sin(breathPhase) * bobAmp
+            val scaleX = 1f + sin(breathPhase) * 0.025f
+            val scaleY = 1f - sin(breathPhase) * 0.02f
 
-            // 1. Aura exterior suave
+            // Aura
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(auraColor, Color.Transparent),
@@ -149,7 +162,7 @@ fun SleepMascot(
                 center = Offset(cx, cy + bobOffset)
             )
 
-            // 2. Sombra en el piso
+            // Sombra
             val shadowScale = 1f - (bobOffset / (h * 0.16f)).coerceIn(-0.1f, 0.15f)
             drawOval(
                 color = Color.Black.copy(alpha = 0.30f),
@@ -157,127 +170,111 @@ fun SleepMascot(
                 size = Size(w * 0.52f * shadowScale, h * 0.07f)
             )
 
-            // 3. Cuerpo de Lumi (nube/búho nocturno adorable)
             scale(
-                scaleX = breathScaleX * tapBounce,
-                scaleY = breathScaleY * tapBounce,
+                scaleX = scaleX * tapBounce,
+                scaleY = scaleY * tapBounce,
                 pivot = Offset(cx, cy + bobOffset)
             ) {
                 val bodyW = w * 0.58f
-                val bodyH = if (mood == PetMood.EXHAUSTED) h * 0.44f else h * 0.50f
-                val bodyTop = cy - bodyH / 2f + bobOffset + (if (mood == PetMood.EXHAUSTED) h * 0.05f else 0f)
+                val bodyH = if (mood == PetMood.EXHAUSTED || mood == PetMood.GROGGY) h * 0.44f else h * 0.50f
+                val bodyY = cy - bodyH / 2f + bobOffset +
+                    (if (mood == PetMood.EXHAUSTED) h * 0.05f else 0f)
                 val bodyLeft = cx - bodyW / 2f
 
-                // Orejitas / penachos redondeados
-                val earColor = bodyTopColor
-                drawCircle(
-                    color = earColor,
-                    radius = w * 0.085f,
-                    center = Offset(bodyLeft + bodyW * 0.18f, bodyTop + bodyH * 0.10f)
-                )
-                drawCircle(
-                    color = earColor,
-                    radius = w * 0.085f,
-                    center = Offset(bodyLeft + bodyW * 0.82f, bodyTop + bodyH * 0.10f)
-                )
+                // Orejitas
+                drawCircle(bodyTop, radius = w * 0.085f, center = Offset(bodyLeft + bodyW * 0.18f, bodyY + bodyH * 0.10f))
+                drawCircle(bodyTop, radius = w * 0.085f, center = Offset(bodyLeft + bodyW * 0.82f, bodyY + bodyH * 0.10f))
 
-                // Cuerpo principal
+                // Cuerpo
                 drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(bodyTopColor, bodyBottomColor),
-                        startY = bodyTop,
-                        endY = bodyTop + bodyH
-                    ),
-                    topLeft = Offset(bodyLeft, bodyTop),
+                    brush = Brush.verticalGradient(listOf(bodyTop, bodyBottom), bodyY, bodyY + bodyH),
+                    topLeft = Offset(bodyLeft, bodyY),
                     size = Size(bodyW, bodyH),
                     cornerRadius = CornerRadius(bodyW * 0.46f, bodyW * 0.46f)
                 )
 
-                // Pancita iluminada
+                // Pancita
                 drawOval(
                     color = Color.White.copy(alpha = 0.22f),
-                    topLeft = Offset(cx - bodyW * 0.30f, bodyTop + bodyH * 0.52f),
+                    topLeft = Offset(cx - bodyW * 0.30f, bodyY + bodyH * 0.52f),
                     size = Size(bodyW * 0.60f, bodyH * 0.36f)
                 )
 
-                // Gorrito de dormir (para Somnolienta / Agotada)
-                if (mood == PetMood.SLEEPY || mood == PetMood.EXHAUSTED) {
+                // Accesorios según estado
+                if (mood == PetMood.SLEEPY || mood == PetMood.EXHAUSTED || mood == PetMood.NOCTURNAL) {
+                    val hatColor = if (mood == PetMood.NOCTURNAL) Color(0xFF1E1B4B) else Color(0xFF4F46E5)
                     val hatPath = Path().apply {
-                        moveTo(cx - bodyW * 0.30f, bodyTop + bodyH * 0.06f)
-                        quadraticTo(
-                            cx - bodyW * 0.05f, bodyTop - h * 0.16f,
-                            cx + bodyW * 0.38f, bodyTop - h * 0.02f
-                        )
-                        lineTo(cx + bodyW * 0.25f, bodyTop + bodyH * 0.08f)
+                        moveTo(cx - bodyW * 0.30f, bodyY + bodyH * 0.06f)
+                        quadraticTo(cx - bodyW * 0.05f, bodyY - h * 0.16f, cx + bodyW * 0.38f, bodyY - h * 0.02f)
+                        lineTo(cx + bodyW * 0.25f, bodyY + bodyH * 0.08f)
                         close()
                     }
-                    drawPath(hatPath, color = Color(0xFF4F46E5))
-                    drawCircle(
+                    drawPath(hatPath, color = hatColor)
+                    drawCircle(Color(0xFFFDE68A), radius = w * 0.036f, center = Offset(cx + bodyW * 0.39f, bodyY - h * 0.02f))
+                }
+
+                if (mood == PetMood.RECOVERING) {
+                    // Bufanda acogedora
+                    drawRoundRect(
                         color = Color(0xFFFDE68A),
-                        radius = w * 0.036f,
-                        center = Offset(cx + bodyW * 0.39f, bodyTop - h * 0.02f)
+                        topLeft = Offset(cx - bodyW * 0.38f, bodyY + bodyH * 0.62f),
+                        size = Size(bodyW * 0.76f, bodyH * 0.14f),
+                        cornerRadius = CornerRadius(14f, 14f)
                     )
                 }
 
-                // Mejillas ruborizadas
-                val cheekColor = when (mood) {
-                    PetMood.RADIANT -> Color(0xFFFF8FAB).copy(alpha = 0.55f)
-                    PetMood.HAPPY -> Color(0xFFFF9EB5).copy(alpha = 0.42f)
-                    else -> Color(0xFFFF9EB5).copy(alpha = 0.18f)
-                }
-                val eyeY = bodyTop + bodyH * 0.44f
+                // Mejillas
+                val eyeY = bodyY + bodyH * 0.44f
                 val eyeOffsetX = bodyW * 0.20f
+                val cheekAlpha = when (mood) {
+                    PetMood.RADIANT, PetMood.ENERGETIC, PetMood.DREAMY -> 0.55f
+                    PetMood.HAPPY, PetMood.PEACEFUL, PetMood.RECOVERING -> 0.40f
+                    else -> 0.18f
+                }
+                val cheek = Color(0xFFFF8FAB).copy(alpha = cheekAlpha)
+                drawOval(cheek, Offset(cx - eyeOffsetX - w * 0.07f, eyeY + h * 0.035f), Size(w * 0.075f, h * 0.035f))
+                drawOval(cheek, Offset(cx + eyeOffsetX - w * 0.005f, eyeY + h * 0.035f), Size(w * 0.075f, h * 0.035f))
 
-                drawOval(
-                    color = cheekColor,
-                    topLeft = Offset(cx - eyeOffsetX - w * 0.07f, eyeY + h * 0.035f),
-                    size = Size(w * 0.075f, h * 0.035f)
-                )
-                drawOval(
-                    color = cheekColor,
-                    topLeft = Offset(cx + eyeOffsetX - w * 0.005f, eyeY + h * 0.035f),
-                    size = Size(w * 0.075f, h * 0.035f)
-                )
-
-                // Ojos y boca según el estado de ánimo
-                drawFace(
-                    mood = mood,
-                    cx = cx,
-                    eyeY = eyeY,
-                    eyeOffsetX = eyeOffsetX,
-                    w = w,
-                    h = h
-                )
+                drawFace(mood, cx, eyeY, eyeOffsetX, w, h)
             }
 
-            // 4. Partículas ambientales (estrellitas, destellos o Zzz)
+            // Partículas temáticas por estado
             when (mood) {
                 PetMood.RADIANT -> {
-                    drawSparkle(Offset(cx - w * 0.35f, cy - h * 0.26f - sparkleFloat * 14f), w * 0.045f, AmberYawn)
-                    drawSparkle(Offset(cx + w * 0.36f, cy - h * 0.20f + sparkleFloat * 10f), w * 0.038f, StarCyan)
-                    drawSparkle(Offset(cx + w * 0.28f, cy + h * 0.18f - sparkleFloat * 10f), w * 0.030f, DreamMint)
+                    drawSparkle(Offset(cx - w * 0.35f, cy - h * 0.26f - floatPhase * 14f), w * 0.048f, AmberYawn)
+                    drawSparkle(Offset(cx + w * 0.36f, cy - h * 0.20f + floatPhase * 10f), w * 0.040f, StarCyan)
+                    drawSparkle(Offset(cx + w * 0.28f, cy + h * 0.18f - floatPhase * 10f), w * 0.032f, DreamMint)
                 }
-                PetMood.HAPPY -> {
-                    drawSparkle(Offset(cx + w * 0.34f, cy - h * 0.24f - sparkleFloat * 8f), w * 0.032f, Color(0xFFFDE68A))
+                PetMood.ENERGETIC -> {
+                    drawLightning(Offset(cx + w * 0.34f, cy - h * 0.24f - floatPhase * 10f), w * 0.06f, Color(0xFFFDE047))
+                    drawSparkle(Offset(cx - w * 0.33f, cy - h * 0.18f + floatPhase * 8f), w * 0.035f, Color(0xFF22D3EE))
+                }
+                PetMood.DREAMY -> {
+                    drawCircle(Color(0xFFE9D5FF).copy(alpha = 0.7f), w * 0.025f, Offset(cx + w * 0.28f, cy - h * 0.16f - floatPhase * 12f))
+                    drawCircle(Color(0xFFC084FC).copy(alpha = 0.65f), w * 0.038f, Offset(cx + w * 0.36f, cy - h * 0.28f - floatPhase * 18f))
+                    drawSparkle(Offset(cx - w * 0.33f, cy - h * 0.22f - floatPhase * 10f), w * 0.032f, Color(0xFFFDE68A))
+                }
+                PetMood.PEACEFUL, PetMood.HAPPY -> {
+                    drawSparkle(Offset(cx + w * 0.33f, cy - h * 0.22f - floatPhase * 8f), w * 0.032f, Color(0xFFFDE68A))
+                }
+                PetMood.RECOVERING -> {
+                    drawSparkle(Offset(cx - w * 0.32f, cy - h * 0.20f - floatPhase * 8f), w * 0.034f, Color(0xFF5EEAD4))
+                }
+                PetMood.NOCTURNAL -> {
+                    drawCrescentMoon(Offset(cx + w * 0.34f, cy - h * 0.24f - floatPhase * 8f), w * 0.055f, Color(0xFFFDE68A))
+                }
+                PetMood.GROGGY -> {
+                    drawCircle(StarCyan.copy(alpha = 0.8f), w * 0.022f, Offset(cx + w * 0.29f, cy - h * 0.14f + floatPhase * 10f))
+                }
+                PetMood.RESTLESS -> {
+                    drawZigZag(Offset(cx - w * 0.36f, cy - h * 0.22f - floatPhase * 6f), w * 0.06f, Color(0xFFFB923C))
                 }
                 PetMood.SLEEPY, PetMood.EXHAUSTED -> {
-                    drawZzzBubble(
-                        start = Offset(cx + w * 0.25f, cy - h * 0.16f - sparkleFloat * 18f),
-                        size = w * 0.055f,
-                        color = MoonLavender.copy(alpha = 0.85f)
-                    )
-                    drawZzzBubble(
-                        start = Offset(cx + w * 0.36f, cy - h * 0.30f - sparkleFloat * 24f),
-                        size = w * 0.040f,
-                        color = StarCyan.copy(alpha = 0.65f)
-                    )
+                    drawZzz(Offset(cx + w * 0.25f, cy - h * 0.16f - floatPhase * 16f), w * 0.052f, MoonLavender.copy(alpha = 0.85f))
+                    drawZzz(Offset(cx + w * 0.36f, cy - h * 0.30f - floatPhase * 22f), w * 0.038f, StarCyan.copy(alpha = 0.65f))
                 }
-                PetMood.NEUTRAL -> {
-                    drawCircle(
-                        color = StarCyan.copy(alpha = 0.6f),
-                        radius = w * 0.018f,
-                        center = Offset(cx + w * 0.33f, cy - h * 0.24f - sparkleFloat * 10f)
-                    )
+                PetMood.WAITING -> {
+                    drawCircle(StarCyan.copy(alpha = 0.65f), w * 0.020f, Offset(cx + w * 0.32f, cy - h * 0.22f - floatPhase * 10f))
                 }
             }
         }
@@ -285,103 +282,125 @@ fun SleepMascot(
 }
 
 private fun DrawScope.drawFace(
-    mood: PetMood,
-    cx: Float,
-    eyeY: Float,
-    eyeOffsetX: Float,
-    w: Float,
-    h: Float
+    mood: PetMood, cx: Float, eyeY: Float, eyeOffsetX: Float, w: Float, h: Float
 ) {
     val ink = Color(0xFF17182E)
-    val leftEyeX = cx - eyeOffsetX
-    val rightEyeX = cx + eyeOffsetX
-    val eyeR = w * 0.042f
+    val lx = cx - eyeOffsetX
+    val rx = cx + eyeOffsetX
+    val r = w * 0.042f
 
     when (mood) {
-        PetMood.RADIANT -> {
-            // Ojos brillantes grandes con doble reflejo
-            listOf(leftEyeX, rightEyeX).forEach { ex ->
-                drawCircle(ink, radius = eyeR * 1.15f, center = Offset(ex, eyeY))
-                drawCircle(Color.White, radius = eyeR * 0.42f, center = Offset(ex - eyeR * 0.30f, eyeY - eyeR * 0.30f))
-                drawCircle(Color.White, radius = eyeR * 0.20f, center = Offset(ex + eyeR * 0.32f, eyeY + eyeR * 0.25f))
+        PetMood.RADIANT, PetMood.ENERGETIC -> {
+            listOf(lx, rx).forEach { ex ->
+                drawCircle(ink, radius = r * 1.15f, center = Offset(ex, eyeY))
+                drawCircle(Color.White, radius = r * 0.42f, center = Offset(ex - r * 0.3f, eyeY - r * 0.3f))
+                drawCircle(Color.White, radius = r * 0.20f, center = Offset(ex + r * 0.3f, eyeY + r * 0.25f))
             }
-            // Gran sonrisa feliz
             val mouth = Path().apply {
-                moveTo(cx - w * 0.07f, eyeY + h * 0.055f)
-                quadraticTo(cx, eyeY + h * 0.13f, cx + w * 0.07f, eyeY + h * 0.055f)
+                moveTo(cx - w * 0.075f, eyeY + h * 0.052f)
+                quadraticTo(cx, eyeY + h * 0.135f, cx + w * 0.075f, eyeY + h * 0.052f)
             }
-            drawPath(mouth, color = ink, style = Stroke(width = w * 0.018f, cap = StrokeCap.Round))
+            drawPath(mouth, ink, style = Stroke(w * 0.019f, cap = StrokeCap.Round))
         }
-
-        PetMood.HAPPY -> {
-            listOf(leftEyeX, rightEyeX).forEach { ex ->
-                drawCircle(ink, radius = eyeR, center = Offset(ex, eyeY))
-                drawCircle(Color.White, radius = eyeR * 0.34f, center = Offset(ex - eyeR * 0.25f, eyeY - eyeR * 0.25f))
+        PetMood.PEACEFUL -> {
+            // Ojos cerrados felices
+            listOf(lx, rx).forEach { ex ->
+                val arc = Path().apply {
+                    moveTo(ex - r * 1.1f, eyeY + r * 0.2f)
+                    quadraticTo(ex, eyeY - r * 0.8f, ex + r * 1.1f, eyeY + r * 0.2f)
+                }
+                drawPath(arc, ink, style = Stroke(w * 0.018f, cap = StrokeCap.Round))
             }
             val mouth = Path().apply {
                 moveTo(cx - w * 0.055f, eyeY + h * 0.06f)
                 quadraticTo(cx, eyeY + h * 0.105f, cx + w * 0.055f, eyeY + h * 0.06f)
             }
-            drawPath(mouth, color = ink, style = Stroke(width = w * 0.016f, cap = StrokeCap.Round))
+            drawPath(mouth, ink, style = Stroke(w * 0.016f, cap = StrokeCap.Round))
         }
-
+        PetMood.DREAMY -> {
+            listOf(lx, rx).forEach { ex ->
+                drawSparkle(Offset(ex, eyeY), r * 1.15f, ink)
+            }
+            val mouth = Path().apply {
+                moveTo(cx - w * 0.045f, eyeY + h * 0.065f)
+                quadraticTo(cx, eyeY + h * 0.10f, cx + w * 0.045f, eyeY + h * 0.065f)
+            }
+            drawPath(mouth, ink, style = Stroke(w * 0.015f, cap = StrokeCap.Round))
+        }
+        PetMood.HAPPY, PetMood.RECOVERING -> {
+            listOf(lx, rx).forEach { ex ->
+                drawCircle(ink, radius = r, center = Offset(ex, eyeY))
+                drawCircle(Color.White, radius = r * 0.34f, center = Offset(ex - r * 0.25f, eyeY - r * 0.25f))
+            }
+            val mouth = Path().apply {
+                moveTo(cx - w * 0.055f, eyeY + h * 0.06f)
+                quadraticTo(cx, eyeY + h * 0.105f, cx + w * 0.055f, eyeY + h * 0.06f)
+            }
+            drawPath(mouth, ink, style = Stroke(w * 0.016f, cap = StrokeCap.Round))
+        }
+        PetMood.NOCTURNAL -> {
+            listOf(lx, rx).forEach { ex ->
+                drawCircle(ink, radius = r * 0.95f, center = Offset(ex, eyeY))
+                drawRect(Color(0xFF818CF8), Offset(ex - r * 1.1f, eyeY - r * 1.05f), Size(r * 2.2f, r * 0.85f))
+                drawLine(ink, Offset(ex - r, eyeY - r * 0.2f), Offset(ex + r, eyeY - r * 0.2f), w * 0.015f, StrokeCap.Round)
+            }
+            drawLine(ink, Offset(cx - w * 0.04f, eyeY + h * 0.075f), Offset(cx + w * 0.04f, eyeY + h * 0.075f), w * 0.015f, StrokeCap.Round)
+        }
+        PetMood.GROGGY -> {
+            // Ojos distintos (mareo)
+            drawCircle(ink, radius = r * 0.9f, center = Offset(lx, eyeY), style = Stroke(w * 0.016f))
+            drawCircle(ink, radius = r * 0.35f, center = Offset(lx, eyeY))
+            drawLine(ink, Offset(rx - r, eyeY - r * 0.2f), Offset(rx + r, eyeY + r * 0.2f), w * 0.018f, StrokeCap.Round)
+            val wavy = Path().apply {
+                moveTo(cx - w * 0.055f, eyeY + h * 0.08f)
+                quadraticTo(cx - w * 0.02f, eyeY + h * 0.055f, cx, eyeY + h * 0.08f)
+                quadraticTo(cx + w * 0.02f, eyeY + h * 0.105f, cx + w * 0.055f, eyeY + h * 0.08f)
+            }
+            drawPath(wavy, ink, style = Stroke(w * 0.015f, cap = StrokeCap.Round))
+        }
+        PetMood.RESTLESS -> {
+            listOf(lx, rx).forEach { ex ->
+                drawCircle(ink, radius = r * 0.85f, center = Offset(ex + r * 0.25f, eyeY))
+            }
+            val mouth = Path().apply {
+                moveTo(cx - w * 0.05f, eyeY + h * 0.085f)
+                quadraticTo(cx, eyeY + h * 0.06f, cx + w * 0.05f, eyeY + h * 0.085f)
+            }
+            drawPath(mouth, ink, style = Stroke(w * 0.015f, cap = StrokeCap.Round))
+        }
         PetMood.SLEEPY -> {
-            // Ojos semicerrados con párpado pesado
-            listOf(leftEyeX, rightEyeX).forEach { ex ->
+            listOf(lx, rx).forEach { ex ->
                 val lid = Path().apply {
-                    moveTo(ex - eyeR * 1.1f, eyeY)
-                    quadraticTo(ex, eyeY + eyeR * 0.9f, ex + eyeR * 1.1f, eyeY)
+                    moveTo(ex - r * 1.1f, eyeY)
+                    quadraticTo(ex, eyeY + r * 0.9f, ex + r * 1.1f, eyeY)
                 }
-                drawPath(lid, color = ink, style = Stroke(width = w * 0.019f, cap = StrokeCap.Round))
+                drawPath(lid, ink, style = Stroke(w * 0.019f, cap = StrokeCap.Round))
             }
-            // Boca de bostezo pequeño
-            drawOval(
-                color = ink,
-                topLeft = Offset(cx - w * 0.028f, eyeY + h * 0.055f),
-                size = Size(w * 0.056f, h * 0.038f)
-            )
+            drawOval(ink, Offset(cx - w * 0.028f, eyeY + h * 0.055f), Size(w * 0.056f, h * 0.038f))
         }
-
         PetMood.EXHAUSTED -> {
-            // Ojeras suaves
-            listOf(leftEyeX, rightEyeX).forEach { ex ->
+            listOf(lx, rx).forEach { ex ->
                 drawArc(
-                    color = Color(0xFF3E355C).copy(alpha = 0.65f),
-                    startAngle = 15f,
-                    sweepAngle = 150f,
-                    useCenter = false,
-                    topLeft = Offset(ex - eyeR * 1.1f, eyeY + eyeR * 0.3f),
-                    size = Size(eyeR * 2.2f, eyeR * 1.1f),
-                    style = Stroke(width = w * 0.014f, cap = StrokeCap.Round)
+                    color = Color(0xFF3E355C).copy(alpha = 0.7f),
+                    startAngle = 15f, sweepAngle = 150f, useCenter = false,
+                    topLeft = Offset(ex - r * 1.1f, eyeY + r * 0.3f),
+                    size = Size(r * 2.2f, r * 1.1f),
+                    style = Stroke(w * 0.014f, cap = StrokeCap.Round)
                 )
-                drawLine(
-                    color = ink,
-                    start = Offset(ex - eyeR, eyeY),
-                    end = Offset(ex + eyeR, eyeY + eyeR * 0.25f),
-                    strokeWidth = w * 0.018f,
-                    cap = StrokeCap.Round
-                )
+                drawLine(ink, Offset(ex - r, eyeY), Offset(ex + r, eyeY + r * 0.25f), w * 0.018f, StrokeCap.Round)
             }
-            // Boca triste/agotada
             val mouth = Path().apply {
                 moveTo(cx - w * 0.055f, eyeY + h * 0.095f)
                 quadraticTo(cx, eyeY + h * 0.055f, cx + w * 0.055f, eyeY + h * 0.095f)
             }
-            drawPath(mouth, color = ink, style = Stroke(width = w * 0.016f, cap = StrokeCap.Round))
+            drawPath(mouth, ink, style = Stroke(w * 0.016f, cap = StrokeCap.Round))
         }
-
-        PetMood.NEUTRAL -> {
-            listOf(leftEyeX, rightEyeX).forEach { ex ->
-                drawCircle(ink, radius = eyeR * 0.9f, center = Offset(ex, eyeY))
-                drawCircle(Color.White, radius = eyeR * 0.30f, center = Offset(ex - eyeR * 0.25f, eyeY - eyeR * 0.25f))
+        PetMood.WAITING -> {
+            listOf(lx, rx).forEach { ex ->
+                drawCircle(ink, radius = r * 0.9f, center = Offset(ex, eyeY))
+                drawCircle(Color.White, radius = r * 0.30f, center = Offset(ex - r * 0.25f, eyeY - r * 0.25f))
             }
-            drawLine(
-                color = ink,
-                start = Offset(cx - w * 0.04f, eyeY + h * 0.075f),
-                end = Offset(cx + w * 0.04f, eyeY + h * 0.075f),
-                strokeWidth = w * 0.015f,
-                cap = StrokeCap.Round
-            )
+            drawLine(ink, Offset(cx - w * 0.04f, eyeY + h * 0.075f), Offset(cx + w * 0.04f, eyeY + h * 0.075f), w * 0.015f, StrokeCap.Round)
         }
     }
 }
@@ -398,13 +417,40 @@ private fun DrawScope.drawSparkle(center: Offset, radius: Float, color: Color) {
     drawPath(path, color = color)
 }
 
-private fun DrawScope.drawZzzBubble(start: Offset, size: Float, color: Color) {
-    val stroke = Stroke(width = size * 0.24f, cap = StrokeCap.Round)
+private fun DrawScope.drawZzz(start: Offset, size: Float, color: Color) {
     val path = Path().apply {
         moveTo(start.x, start.y)
         lineTo(start.x + size, start.y)
         lineTo(start.x, start.y + size)
         lineTo(start.x + size, start.y + size)
     }
-    drawPath(path, color = color, style = stroke)
+    drawPath(path, color, style = Stroke(size * 0.24f, cap = StrokeCap.Round))
+}
+
+private fun DrawScope.drawLightning(top: Offset, size: Float, color: Color) {
+    val p = Path().apply {
+        moveTo(top.x + size * 0.3f, top.y)
+        lineTo(top.x - size * 0.1f, top.y + size * 0.55f)
+        lineTo(top.x + size * 0.25f, top.y + size * 0.55f)
+        lineTo(top.x - size * 0.15f, top.y + size * 1.15f)
+        lineTo(top.x + size * 0.55f, top.y + size * 0.42f)
+        lineTo(top.x + size * 0.20f, top.y + size * 0.42f)
+        close()
+    }
+    drawPath(p, color)
+}
+
+private fun DrawScope.drawCrescentMoon(center: Offset, r: Float, color: Color) {
+    drawCircle(color, r, center)
+    drawCircle(Color(0xFF0F152B), r * 0.78f, Offset(center.x + r * 0.42f, center.y - r * 0.18f))
+}
+
+private fun DrawScope.drawZigZag(start: Offset, size: Float, color: Color) {
+    val p = Path().apply {
+        moveTo(start.x, start.y)
+        lineTo(start.x + size * 0.33f, start.y + size * 0.45f)
+        lineTo(start.x + size * 0.66f, start.y)
+        lineTo(start.x + size, start.y + size * 0.45f)
+    }
+    drawPath(p, color, style = Stroke(size * 0.18f, cap = StrokeCap.Round))
 }

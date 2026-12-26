@@ -22,10 +22,6 @@ import com.sleeppet.app.ui.theme.SleepPetTheme
 import com.sleeppet.app.ui.theme.TextPrimary
 import com.sleeppet.app.ui.theme.TextSecondary
 
-/**
- * Actividad exigida por Android Health Connect para explicar al usuario
- * cómo se usan sus datos de sueño.
- */
 class PermissionsRationaleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,14 +42,14 @@ class PermissionsRationaleActivity : ComponentActivity() {
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        "SleepPet lee tus sesiones de sueño (duración y fases como ligero, profundo, REM y despierto) desde Health Connect únicamente para calcular tu puntaje de descanso y actualizar el estado de ánimo de tu mascota virtual Lumi.",
+                        "SleepPet solo lee tus sesiones de sueño (duración, eficiencia y fases ligero, profundo, REM y despierto) desde Health Connect para calcular tu puntaje de descanso, actualizar el estado de ánimo de Lumi y recomendarte horarios para ir a dormir.",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        "Todos los datos se procesan de manera local en tu teléfono y nunca se envían a servidores externos. El permiso de escritura es opcional y solo se usa para crear sesiones de prueba cuando querés testear la app.",
+                        "Funciona con cualquier smartwatch o app compatible con Health Connect. Todos los datos se procesan localmente en tu teléfono y nunca se envían a servidores externos.",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp

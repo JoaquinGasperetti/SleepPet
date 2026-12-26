@@ -2,35 +2,29 @@ package com.sleeppet.app.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
-import androidx.health.connect.client.records.metadata.Device
-import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.temporal.ChronoUnit
 
 /**
- * Encapsula toda la comunicación con Android Health Connect.
- * Flujo Samsung: Galaxy Fit2 -> Samsung Health -> Health Connect -> SleepPet.
+ * Integración universal con Android Health Connect (solo lectura).
+ * Funciona con Samsung Health, Google Fit, Fitbit, Garmin, Xiaomi Mi Fitness,
+ * Amazfit Zepp, Oura, Polar, Withings, WHOOP, Sleep as Android, Health Sync, etc.
  */
 class HealthConnectManager(private val context: Context) {
 
     val providerPackageName = "com.google.android.apps.healthdata"
 
     val readSleepPermission = HealthPermission.getReadPermission(SleepSessionRecord::class)
-    val writeSleepPermission = HealthPermission.getWritePermission(SleepSessionRecord::class)
 
-    val permissions: Set<String> = setOf(
-        readSleepPermission,
-        writeSleepPermission
-    )
+    val permissions: Set<String> = setOf(readSleepPermission)
 
     private val client: HealthConnectClient? by lazy {
         if (checkAvailability() == HealthConnectState.AVAILABLE) {
@@ -54,15 +48,9 @@ class HealthConnectManager(private val context: Context) {
         return granted.contains(readSleepPermission)
     }
 
-    suspend fun hasAllPermissions(): Boolean {
-        val hc = client ?: return false
-        val granted = hc.permissionController.getGrantedPermissions()
-        return granted.containsAll(permissions)
-    }
-
     /**
-     * Lee las sesiones de sueño de los últimos [daysBack] días.
-     * Arranca un día antes a las 12:00 para no recortar sesiones que empiezan antes de medianoche.
+     * Lee las sesiones reales de sueño de los últimos [daysBack] días desde cualquier app conectada.
+     * Inicia un día antes al mediodía para no recortar sesiones que empiezan antes de medianoche.
      */
     suspend fun readSleepSessions(daysBack: Long = 14): List<SleepRecordUi> {
         val hc = client ?: return emptyList()
@@ -96,44 +84,53 @@ class HealthConnectManager(private val context: Context) {
                             endTime = stage.endTime,
                             kind = mapStageType(stage.stage)
                         )
-                    },
-                    isSimulated = false
+                    }
                 )
             }
     }
 
     /**
-     * Permite insertar una sesión de prueba real en Health Connect (útil para testear
-     * el flujo completo de lectura si aún no dormiste con el reloj puesto).
+     * Lista apps de salud compatibles y marca cuáles están instaladas en el teléfono.
      */
-    suspend fun insertSampleSessionIntoHealthConnect(preset: SimulationPreset): Boolean {
-        val hc = client ?: return false
-        val sample = MockSleepData.buildSession(preset, daysAgo = 0)
-        val startOffset: ZoneOffset = ZoneId.systemDefault().rules.getOffset(sample.startTime)
-        val endOffset: ZoneOffset = ZoneId.systemDefault().rules.getOffset(sample.endTime)
-
-        val record = SleepSessionRecord(
-            startTime = sample.startTime,
-            startZoneOffset = startOffset,
-            endTime = sample.endTime,
-            endZoneOffset = endOffset,
-            title = "SleepPet Test (${preset.label})",
-            notes = "Sesión de prueba generada para validar lectura de Health Connect",
-            stages = sample.stages.map { block ->
-                SleepSessionRecord.Stage(
-                    startTime = block.startTime,
-                    endTime = block.endTime,
-                    stage = mapKindToRecordStage(block.kind)
-                )
-            },
-            metadata = Metadata(
-                device = Device(type = Device.TYPE_WATCH),
-                recordingMethod = Metadata.RECORDING_METHOD_MANUAL_ENTRY
-            )
+    fun getSupportedHealthApps(): List<HealthAppEntry> {
+        val catalog = listOf(
+            HealthAppEntry("Samsung Health", "com.sec.android.app.shealth", "Galaxy Watch, Fit2/Fit3, Ring"),
+            HealthAppEntry("Google Fit", "com.google.android.apps.fitness", "Wear OS y apps vinculadas"),
+            HealthAppEntry("Fitbit", "com.fitbit.FitbitMobile", "Fitbit Charge, Inspire, Versa, Sense"),
+            HealthAppEntry("Garmin Connect", "com.garmin.android.apps.connectmobile", "Venu, Forerunner, Fenix"),
+            HealthAppEntry("Mi Fitness (Xiaomi)", "com.xiaomi.wearable", "Smart Band, Redmi Watch, Xiaomi Watch"),
+            HealthAppEntry("Zepp (Amazfit)", "com.huami.watch.hmwatchmanager", "Amazfit GTR, GTS, Bip, Band"),
+            HealthAppEntry("Oura", "com.ouraring.oura", "Oura Ring"),
+            HealthAppEntry("Polar Flow", "fi.polar.polarflow", "Relojes Polar"),
+            HealthAppEntry("Withings", "com.withings.wiscale2", "ScanWatch, Sleep Analyzer"),
+            HealthAppEntry("WHOOP", "com.whoop.android", "WHOOP Band"),
+            HealthAppEntry("Sleep as Android", "com.urbandroid.sleep", "Tracking desde teléfono y relojes"),
+            HealthAppEntry("Health Sync", "nl.appyhapps.healthsync", "Puente para Huawei, Garmin y otras")
         )
+        return catalog.map { entry ->
+            entry.copy(isInstalled = isPackageInstalled(entry.packageName))
+        }.sortedByDescending { it.isInstalled }
+    }
 
-        val result = hc.insertRecords(listOf(record))
-        return result.recordIdsList.isNotEmpty()
+    fun isPackageInstalled(pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    fun openApp(packageName: String) {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } else {
+            val storeIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("market://details?id=$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(storeIntent) }
+        }
     }
 
     fun openHealthConnectSettings() {
@@ -157,20 +154,6 @@ class HealthConnectManager(private val context: Context) {
         runCatching { context.startActivity(intent) }
     }
 
-    fun openSamsungHealth() {
-        val intent = context.packageManager.getLaunchIntentForPackage("com.sec.android.app.shealth")
-        if (intent != null) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-        } else {
-            val storeIntent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("market://details?id=com.sec.android.app.shealth")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(storeIntent) }
-        }
-    }
-
     private fun mapStageType(stage: Int): SleepStageKind = when (stage) {
         SleepSessionRecord.STAGE_TYPE_AWAKE,
         SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> SleepStageKind.AWAKE
@@ -179,14 +162,5 @@ class HealthConnectManager(private val context: Context) {
         SleepSessionRecord.STAGE_TYPE_REM -> SleepStageKind.REM
         SleepSessionRecord.STAGE_TYPE_SLEEPING -> SleepStageKind.SLEEPING
         else -> SleepStageKind.UNKNOWN
-    }
-
-    private fun mapKindToRecordStage(kind: SleepStageKind): Int = when (kind) {
-        SleepStageKind.AWAKE -> SleepSessionRecord.STAGE_TYPE_AWAKE
-        SleepStageKind.LIGHT -> SleepSessionRecord.STAGE_TYPE_LIGHT
-        SleepStageKind.DEEP -> SleepSessionRecord.STAGE_TYPE_DEEP
-        SleepStageKind.REM -> SleepSessionRecord.STAGE_TYPE_REM
-        SleepStageKind.SLEEPING -> SleepSessionRecord.STAGE_TYPE_SLEEPING
-        SleepStageKind.UNKNOWN -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
     }
 }

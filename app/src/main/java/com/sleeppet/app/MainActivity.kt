@@ -1,10 +1,14 @@
 package com.sleeppet.app
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
@@ -23,10 +27,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.health.connect.client.PermissionController
+import com.sleeppet.app.notifications.SleepAlarmScheduler
 import com.sleeppet.app.ui.SleepPetViewModel
 import com.sleeppet.app.ui.screens.HistoryScreen
 import com.sleeppet.app.ui.screens.HomeScreen
+import com.sleeppet.app.ui.screens.OnboardingScreen
 import com.sleeppet.app.ui.screens.SettingsScreen
 import com.sleeppet.app.ui.theme.NightSurface
 import com.sleeppet.app.ui.theme.SleepPetTheme
@@ -46,25 +53,57 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshHealthConnectStatus()
+        viewModel.refreshSystemStatus()
     }
 }
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
     HOME("Mascota", Icons.Rounded.Pets),
     HISTORY("Historial", Icons.Rounded.BarChart),
-    SETTINGS("Fit2 & Ajustes", Icons.Rounded.Settings)
+    SETTINGS("Ajustes", Icons.Rounded.Settings)
 }
 
 @Composable
 private fun SleepPetApp(viewModel: SleepPetViewModel) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
-    val permissionsLauncher = rememberLauncherForActivityResult(
+    val healthPermissionsLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
     ) { granted ->
-        viewModel.onPermissionsResult(granted)
+        viewModel.onHealthPermissionsResult(granted)
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onNotificationPermissionResult(granted)
+    }
+
+    val requestNotifications: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.onNotificationPermissionResult(true)
+        }
+    }
+
+    if (!state.profile.onboardingCompleted) {
+        OnboardingScreen(
+            hasHealthPermission = state.hasHealthReadPermission,
+            hasNotificationPermission = state.hasNotificationPermission,
+            canScheduleExactAlarms = state.canScheduleExactAlarms,
+            onRequestHealthPermission = {
+                healthPermissionsLauncher.launch(viewModel.healthConnectManager.permissions)
+            },
+            onRequestNotificationPermission = requestNotifications,
+            onOpenExactAlarmSettings = { SleepAlarmScheduler.openExactAlarmSettings(context) },
+            onComplete = { name, age, wakeH, wakeM, wantNotif, wantAlarm ->
+                viewModel.completeOnboarding(name, age, wakeH, wakeM, wantNotif, wantAlarm)
+            }
+        )
+        return
     }
 
     Scaffold(
@@ -83,31 +122,32 @@ private fun SleepPetApp(viewModel: SleepPetViewModel) {
     ) { innerPadding ->
         val modifier = Modifier.padding(innerPadding)
         when (AppTab.entries[selectedTab]) {
-            AppTab.HOME -> androidx.compose.foundation.layout.Box(modifier) {
+            AppTab.HOME -> Box(modifier) {
                 HomeScreen(
                     state = state,
                     onPetTap = viewModel::onPetTapped,
-                    onSelectPreset = viewModel::selectSimulationPreset,
                     onSyncClick = viewModel::syncRealSleepData,
                     onGoToSettings = { selectedTab = AppTab.SETTINGS.ordinal }
                 )
             }
-            AppTab.HISTORY -> androidx.compose.foundation.layout.Box(modifier) {
+            AppTab.HISTORY -> Box(modifier) {
                 HistoryScreen(state = state)
             }
-            AppTab.SETTINGS -> androidx.compose.foundation.layout.Box(modifier) {
+            AppTab.SETTINGS -> Box(modifier) {
                 SettingsScreen(
                     state = state,
-                    onRequestPermissions = {
-                        permissionsLauncher.launch(viewModel.healthConnectManager.permissions)
+                    onRequestHealthPermissions = {
+                        healthPermissionsLauncher.launch(viewModel.healthConnectManager.permissions)
                     },
+                    onRequestNotificationPermission = requestNotifications,
+                    onOpenExactAlarmSettings = { SleepAlarmScheduler.openExactAlarmSettings(context) },
                     onSyncReal = viewModel::syncRealSleepData,
-                    onToggleSimulator = viewModel::setSimulatorMode,
-                    onInjectTestSession = viewModel::injectTestSessionToHealthConnect,
-                    onOpenSamsungHealth = viewModel.healthConnectManager::openSamsungHealth,
+                    onOpenHealthApp = viewModel.healthConnectManager::openApp,
                     onOpenHealthConnect = viewModel.healthConnectManager::openHealthConnectSettings,
-                    onUpdateTargetHours = viewModel::updateTargetHours,
-                    onUpdateBedtimeHour = viewModel::updateTargetBedtimeHour
+                    onUpdateProfile = viewModel::updateProfile,
+                    onUpdateGoal = viewModel::updateGoal,
+                    onTestNotification = viewModel::sendTestBedtimeNotification,
+                    onTestAlarm = viewModel::sendTestWakeAlarm
                 )
             }
         }

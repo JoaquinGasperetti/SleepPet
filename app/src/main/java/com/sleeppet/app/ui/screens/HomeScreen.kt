@@ -2,7 +2,6 @@ package com.sleeppet.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,17 +15,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -40,12 +38,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sleeppet.app.data.PetMood
-import com.sleeppet.app.data.SimulationPreset
+import com.sleeppet.app.data.SleepScoreCalculator
 import com.sleeppet.app.ui.SleepPetUiState
 import com.sleeppet.app.ui.components.SleepMascot
-import com.sleeppet.app.ui.theme.AmberYawn
-import com.sleeppet.app.ui.theme.CoralTired
+import com.sleeppet.app.ui.components.moodAccentColor
 import com.sleeppet.app.ui.theme.DreamMint
 import com.sleeppet.app.ui.theme.MoonLavender
 import com.sleeppet.app.ui.theme.NightBackground
@@ -59,33 +55,25 @@ import com.sleeppet.app.ui.theme.TextSecondary
 fun HomeScreen(
     state: SleepPetUiState,
     onPetTap: () -> Unit,
-    onSelectPreset: (SimulationPreset) -> Unit,
     onSyncClick: () -> Unit,
     onGoToSettings: () -> Unit
 ) {
     val latest = state.sessions.firstOrNull()
     val eval = state.evaluation
-    val accent = when (eval.mood) {
-        PetMood.RADIANT -> DreamMint
-        PetMood.HAPPY -> MoonLavender
-        PetMood.SLEEPY -> AmberYawn
-        PetMood.EXHAUSTED -> CoralTired
-        PetMood.NEUTRAL -> StarCyan
-    }
+    val accent = moodAccentColor(eval.mood)
+    val userName = state.profile.name.ifBlank { "amigo" }
+    val recBedtimeStr = SleepScoreCalculator.formatTime(eval.recommendedBedtime.hour, eval.recommendedBedtime.minute)
+    val wakeStr = SleepScoreCalculator.formatTime(state.goal.targetWakeHour, state.goal.targetWakeMinute)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF12183A), NightBackground)
-                )
-            )
+            .background(Brush.verticalGradient(listOf(Color(0xFF12183A), NightBackground)))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Cabecera
+        // Cabecera personalizada
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -93,31 +81,27 @@ fun HomeScreen(
         ) {
             Column {
                 Text(
-                    "SleepPet",
+                    "Hola, $userName",
                     color = TextPrimary,
-                    fontSize = 24.sp,
+                    fontSize = 23.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    if (state.useSimulatorMode) "Modo simulador activo" else "Conectado a Health Connect",
-                    color = if (state.useSimulatorMode) AmberYawn else DreamMint,
+                    latest?.let { "Fuente: ${it.shortSourceName()}" } ?: "Health Connect (universal)",
+                    color = if (latest != null) DreamMint else TextSecondary,
                     fontSize = 12.sp
                 )
             }
             IconButton(
                 onClick = {
-                    if (state.useSimulatorMode) onGoToSettings() else onSyncClick()
+                    if (state.hasHealthReadPermission) onSyncClick() else onGoToSettings()
                 }
             ) {
                 if (state.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp,
-                        color = MoonLavender
-                    )
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MoonLavender)
                 } else {
                     Icon(
-                        imageVector = if (state.useSimulatorMode) Icons.Rounded.Watch else Icons.Rounded.Refresh,
+                        imageVector = if (state.hasHealthReadPermission) Icons.Rounded.Refresh else Icons.Rounded.Watch,
                         contentDescription = "Sincronizar",
                         tint = TextPrimary
                     )
@@ -127,7 +111,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Badge de estado de ánimo
+        // Badge del estado de ánimo (12 posibles)
         Surface(
             color = accent.copy(alpha = 0.16f),
             shape = RoundedCornerShape(50)
@@ -141,7 +125,6 @@ fun HomeScreen(
             )
         }
 
-        // Mascota interactiva
         SleepMascot(
             mood = eval.mood,
             tapCount = state.petTapCount,
@@ -149,50 +132,79 @@ fun HomeScreen(
             size = 215.dp
         )
 
-        // Globo de diálogo de la mascota
+        // Diálogo + motivo exacto del estado
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = NightSurface),
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = eval.headline,
-                    color = accent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(eval.headline, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = eval.petDialogue,
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
+                Text(eval.petDialogue, color = TextPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(eval.reasonSummary, color = TextSecondary, fontSize = 12.sp)
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Tarjetas de métricas principales
+        // Próximo descanso recomendado y alarma
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            MetricCard(
-                title = "Puntaje",
-                value = if (latest != null) "${eval.score}" else "—",
-                subtitle = "/ 100 pts",
-                accent = accent,
-                modifier = Modifier.weight(1f)
-            )
-            MetricCard(
-                title = "Duración",
-                value = latest?.formattedDuration() ?: "—",
-                subtitle = latest?.formattedRange() ?: "Sin registro",
-                accent = StarCyan,
-                modifier = Modifier.weight(1f)
-            )
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = NightSurfaceElevated),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.NotificationsActive, null, tint = MoonLavender, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Dormir ideal", color = TextSecondary, fontSize = 12.sp)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(recBedtimeStr, color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (state.goal.bedtimeReminderEnabled) "Aviso activo" else "Aviso apagado",
+                        color = if (state.goal.bedtimeReminderEnabled) DreamMint else TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = NightSurfaceElevated),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Alarm, null, tint = StarCyan, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Alarma", color = TextSecondary, fontSize = 12.sp)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(wakeStr, color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (state.goal.wakeAlarmEnabled) "Alarma activa" else "Alarma apagada",
+                        color = if (state.goal.wakeAlarmEnabled) DreamMint else TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Métricas de la última noche
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MetricCard("Puntaje", if (latest != null) "${eval.score}" else "—", "/ 100 pts", accent, Modifier.weight(1f))
+            MetricCard("Duración", latest?.formattedDuration() ?: "—", latest?.formattedRange() ?: "Sin datos", StarCyan, Modifier.weight(1f))
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -202,128 +214,51 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             MetricCard(
-                title = "Profundo",
-                value = if (latest != null && latest.deepMinutes > 0) "${latest.deepMinutes}m" else "—",
-                subtitle = "Recuperación",
-                accent = Color(0xFF818CF8),
-                modifier = Modifier.weight(1f)
+                "Profundo",
+                if (latest != null && latest.deepMinutes > 0) "${latest.deepMinutes}m" else "—",
+                if (latest != null && latest.hasDetailedStages) "${latest.deepPercent}%" else "Recuperación",
+                Color(0xFF818CF8),
+                Modifier.weight(1f)
             )
             MetricCard(
-                title = "REM",
-                value = if (latest != null && latest.remMinutes > 0) "${latest.remMinutes}m" else "—",
-                subtitle = "Memoria",
-                accent = MoonLavender,
-                modifier = Modifier.weight(1f)
+                "REM",
+                if (latest != null && latest.remMinutes > 0) "${latest.remMinutes}m" else "—",
+                if (latest != null && latest.hasDetailedStages) "${latest.remPercent}%" else "Memoria",
+                MoonLavender,
+                Modifier.weight(1f)
             )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NightSurface),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                Icon(Icons.Rounded.Bedtime, null, tint = MoonLavender, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(eval.tip, color = TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Consejo personalizado
-        Card(
+        Button(
+            onClick = if (state.hasHealthReadPermission) onSyncClick else onGoToSettings,
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = NightSurfaceElevated),
-            shape = RoundedCornerShape(16.dp)
+            colors = ButtonDefaults.buttonColors(containerColor = MoonLavender)
         ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Bedtime,
-                    contentDescription = null,
-                    tint = MoonLavender,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = eval.tip,
-                    color = TextSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // Panel rápido para testear estados de ánimo al instante
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = NightSurface),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Science,
-                        contentDescription = null,
-                        tint = StarCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        "Probar reacciones de la mascota",
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SimulationPreset.entries.take(2).forEach { preset ->
-                        FilterChip(
-                            selected = state.useSimulatorMode && state.activePreset == preset,
-                            onClick = { onSelectPreset(preset) },
-                            label = { Text(preset.label, fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SimulationPreset.entries.drop(2).forEach { preset ->
-                        FilterChip(
-                            selected = state.useSimulatorMode && state.activePreset == preset,
-                            onClick = { onSelectPreset(preset) },
-                            label = { Text(preset.label, fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = if (state.hasReadPermission) onSyncClick else onGoToSettings,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MoonLavender)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        if (state.hasReadPermission) "Leer sueño real (Galaxy Fit2)" else "Vincular Samsung Health / Fit2",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+            Text(
+                if (state.hasHealthReadPermission) "Sincronizar datos de sueño" else "Conectar reloj / app de salud",
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
         if (state.statusMessage != null) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = state.statusMessage,
-                color = StarCyan,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(state.statusMessage, color = StarCyan, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -332,11 +267,7 @@ fun HomeScreen(
 
 @Composable
 private fun MetricCard(
-    title: String,
-    value: String,
-    subtitle: String,
-    accent: Color,
-    modifier: Modifier = Modifier
+    title: String, value: String, subtitle: String, accent: Color, modifier: Modifier = Modifier
 ) {
     Card(
         modifier = modifier,

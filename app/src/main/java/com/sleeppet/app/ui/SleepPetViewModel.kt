@@ -1,16 +1,24 @@
 package com.sleeppet.app.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sleeppet.app.data.HealthAppEntry
 import com.sleeppet.app.data.HealthConnectManager
 import com.sleeppet.app.data.HealthConnectState
-import com.sleeppet.app.data.MockSleepData
-import com.sleeppet.app.data.SimulationPreset
 import com.sleeppet.app.data.SleepEvaluation
 import com.sleeppet.app.data.SleepRecordUi
 import com.sleeppet.app.data.SleepScoreCalculator
+import com.sleeppet.app.data.UserPreferences
+import com.sleeppet.app.data.UserProfile
 import com.sleeppet.app.data.UserSleepGoal
+import com.sleeppet.app.notifications.BedtimeNotificationReceiver
+import com.sleeppet.app.notifications.SleepAlarmScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,65 +26,83 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SleepPetUiState(
-    val healthConnectState: HealthConnectState = HealthConnectState.AVAILABLE,
-    val hasReadPermission: Boolean = false,
-    val hasWritePermission: Boolean = false,
-    val isLoading: Boolean = false,
-    val useSimulatorMode: Boolean = true,
-    val activePreset: SimulationPreset = SimulationPreset.OPTIMAL,
+    val profile: UserProfile = UserProfile(),
     val goal: UserSleepGoal = UserSleepGoal(),
-    val sessions: List<SleepRecordUi> = MockSleepData.buildWeeklyHistory(SimulationPreset.OPTIMAL),
-    val evaluation: SleepEvaluation = SleepScoreCalculator.evaluate(
-        MockSleepData.buildSession(SimulationPreset.OPTIMAL)
-    ),
+    val healthConnectState: HealthConnectState = HealthConnectState.AVAILABLE,
+    val hasHealthReadPermission: Boolean = false,
+    val hasNotificationPermission: Boolean = true,
+    val canScheduleExactAlarms: Boolean = true,
+    val isLoading: Boolean = false,
+    val sessions: List<SleepRecordUi> = emptyList(),
+    val supportedApps: List<HealthAppEntry> = emptyList(),
+    val evaluation: SleepEvaluation = SleepScoreCalculator.evaluate(null, emptyList(), UserSleepGoal()),
     val statusMessage: String? = null,
     val petTapCount: Int = 0
 )
 
 class SleepPetViewModel(application: Application) : AndroidViewModel(application) {
 
-    val healthConnectManager = HealthConnectManager(application.applicationContext)
+    private val appContext = application.applicationContext
+    private val prefs = UserPreferences(appContext)
+    val healthConnectManager = HealthConnectManager(appContext)
 
     private val _uiState = MutableStateFlow(SleepPetUiState())
     val uiState: StateFlow<SleepPetUiState> = _uiState.asStateFlow()
 
     init {
-        refreshHealthConnectStatus()
+        SleepAlarmScheduler.ensureChannels(appContext)
+        val profile = prefs.loadProfile()
+        val goal = prefs.loadGoal()
+        val eval = SleepScoreCalculator.evaluate(null, emptyList(), goal, profile.name)
+        _uiState.update {
+            it.copy(
+                profile = profile,
+                goal = goal,
+                evaluation = eval,
+                supportedApps = healthConnectManager.getSupportedHealthApps()
+            )
+        }
+        refreshSystemStatus()
     }
 
-    fun refreshHealthConnectStatus() {
-        val state = healthConnectManager.checkAvailability()
-        _uiState.update { it.copy(healthConnectState = state) }
+    fun refreshSystemStatus() {
+        val hcState = healthConnectManager.checkAvailability()
+        val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                appContext, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
+        val exactAlarmOk = SleepAlarmScheduler.canScheduleExactAlarms(appContext)
 
-        if (state == HealthConnectState.AVAILABLE) {
+        _uiState.update {
+            it.copy(
+                healthConnectState = hcState,
+                hasNotificationPermission = notifOk,
+                canScheduleExactAlarms = exactAlarmOk,
+                supportedApps = healthConnectManager.getSupportedHealthApps()
+            )
+        }
+
+        if (hcState == HealthConnectState.AVAILABLE) {
             viewModelScope.launch {
                 val readOk = runCatching { healthConnectManager.hasReadPermission() }.getOrDefault(false)
-                val allOk = runCatching { healthConnectManager.hasAllPermissions() }.getOrDefault(false)
-                _uiState.update {
-                    it.copy(
-                        hasReadPermission = readOk,
-                        hasWritePermission = allOk
-                    )
-                }
-                if (readOk && !_uiState.value.useSimulatorMode) {
+                _uiState.update { it.copy(hasHealthReadPermission = readOk) }
+                if (readOk) {
                     syncRealSleepData()
                 }
             }
         }
     }
 
-    fun onPermissionsResult(granted: Set<String>) {
+    fun onHealthPermissionsResult(granted: Set<String>) {
         val readOk = granted.contains(healthConnectManager.readSleepPermission)
-        val allOk = granted.containsAll(healthConnectManager.permissions)
         _uiState.update {
             it.copy(
-                hasReadPermission = readOk,
-                hasWritePermission = allOk,
-                useSimulatorMode = !readOk,
+                hasHealthReadPermission = readOk,
                 statusMessage = if (readOk) {
-                    "¡Health Connect vinculado! Buscando datos de tu Galaxy Fit2..."
+                    "Permiso concedido. Leyendo tus registros de sueño..."
                 } else {
-                    "Permiso denegado. Podés seguir probando con el simulador."
+                    "No se otorgó permiso de lectura en Health Connect."
                 }
             )
         }
@@ -85,72 +111,119 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setSimulatorMode(enabled: Boolean) {
-        if (enabled) {
-            val preset = _uiState.value.activePreset
-            val mockSessions = MockSleepData.buildWeeklyHistory(preset)
-            val eval = SleepScoreCalculator.evaluate(mockSessions.firstOrNull(), _uiState.value.goal)
-            _uiState.update {
-                it.copy(
-                    useSimulatorMode = true,
-                    sessions = mockSessions,
-                    evaluation = eval,
-                    statusMessage = "Modo simulador activo: probando noches de ejemplo."
-                )
-            }
-        } else {
-            _uiState.update { it.copy(useSimulatorMode = false) }
-            syncRealSleepData()
+    fun onNotificationPermissionResult(granted: Boolean) {
+        _uiState.update {
+            it.copy(
+                hasNotificationPermission = granted,
+                statusMessage = if (granted) {
+                    "Notificaciones habilitadas."
+                } else {
+                    "Notificaciones desactivadas por el sistema."
+                }
+            )
         }
     }
 
-    fun selectSimulationPreset(preset: SimulationPreset) {
-        val mockSessions = MockSleepData.buildWeeklyHistory(preset)
-        val eval = SleepScoreCalculator.evaluate(mockSessions.firstOrNull(), _uiState.value.goal)
+    fun completeOnboarding(
+        name: String,
+        age: Int,
+        wakeHour: Int,
+        wakeMinute: Int,
+        enableBedtimeReminder: Boolean,
+        enableWakeAlarm: Boolean
+    ) {
+        val cleanName = name.trim()
+        val safeAge = age.coerceIn(5, 110)
+        val recommendedHours = UserSleepGoal.recommendedHoursForAge(safeAge)
+        val tempGoal = UserSleepGoal(
+            targetHours = recommendedHours,
+            targetWakeHour = wakeHour,
+            targetWakeMinute = wakeMinute,
+            bedtimeReminderEnabled = enableBedtimeReminder,
+            wakeAlarmEnabled = enableWakeAlarm
+        )
+        val recBed = SleepScoreCalculator.computeRecommendedBedtime(tempGoal, 0L)
+        val finalGoal = tempGoal.copy(
+            targetBedtimeHour = recBed.hour,
+            targetBedtimeMinute = recBed.minute
+        )
+        val profile = UserProfile(
+            name = cleanName,
+            age = safeAge,
+            onboardingCompleted = true
+        )
+
+        prefs.saveProfile(profile)
+        prefs.saveGoal(finalGoal)
+
+        val eval = SleepScoreCalculator.evaluate(
+            _uiState.value.sessions.firstOrNull(),
+            _uiState.value.sessions,
+            finalGoal,
+            profile.name
+        )
+
         _uiState.update {
-            it.copy(
-                useSimulatorMode = true,
-                activePreset = preset,
-                sessions = mockSessions,
-                evaluation = eval,
-                statusMessage = "Simulando noche: ${preset.label}"
-            )
+            it.copy(profile = profile, goal = finalGoal, evaluation = eval)
         }
+        applySchedules(finalGoal, eval, profile.name)
+        refreshSystemStatus()
     }
 
     fun syncRealSleepData() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, statusMessage = null) }
-            if (!_uiState.value.hasReadPermission) {
-                val readOk = runCatching { healthConnectManager.hasReadPermission() }.getOrDefault(false)
-                if (!readOk) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            hasReadPermission = false,
-                            statusMessage = "Primero concedé permiso de lectura en Health Connect."
-                        )
-                    }
-                    return@launch
+            val hcState = healthConnectManager.checkAvailability()
+            if (hcState != HealthConnectState.AVAILABLE) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        healthConnectState = hcState,
+                        statusMessage = "Health Connect no está disponible o requiere actualización."
+                    )
                 }
-                _uiState.update { it.copy(hasReadPermission = true) }
+                return@launch
+            }
+
+            val readOk = runCatching { healthConnectManager.hasReadPermission() }.getOrDefault(false)
+            if (!readOk) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        hasHealthReadPermission = false,
+                        statusMessage = "Concedé el permiso de lectura de sueño en Health Connect."
+                    )
+                }
+                return@launch
             }
 
             runCatching {
                 healthConnectManager.readSleepSessions(daysBack = 14)
             }.onSuccess { realSessions ->
-                val eval = SleepScoreCalculator.evaluate(realSessions.firstOrNull(), _uiState.value.goal)
+                val goal = _uiState.value.goal
+                val profile = _uiState.value.profile
+                val eval = SleepScoreCalculator.evaluate(
+                    realSessions.firstOrNull(),
+                    realSessions,
+                    goal,
+                    profile.name
+                )
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        useSimulatorMode = false,
+                        hasHealthReadPermission = true,
                         sessions = realSessions,
                         evaluation = eval,
                         statusMessage = if (realSessions.isNotEmpty()) {
-                            "Sincronizadas ${realSessions.size} sesiones desde Health Connect."
+                            "Actualizado: ${realSessions.size} sesiones reales desde Health Connect."
                         } else {
-                            "No se encontraron sesiones de sueño en los últimos 14 días. Verificá Samsung Health."
+                            "Sin datos en los últimos 14 días. Sincronizá tu app de salud con Health Connect."
                         }
+                    )
+                }
+                if (goal.bedtimeReminderEnabled) {
+                    SleepAlarmScheduler.scheduleBedtimeReminder(
+                        appContext, goal, eval.recommendedBedtime, profile.name
                     )
                 }
             }.onFailure { err ->
@@ -164,53 +237,57 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun injectTestSessionToHealthConnect() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            runCatching {
-                healthConnectManager.insertSampleSessionIntoHealthConnect(_uiState.value.activePreset)
-            }.onSuccess { ok ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        statusMessage = if (ok) {
-                            "Sesión de prueba escrita en Health Connect. ¡Ahora tocá Sincronizar!"
-                        } else {
-                            "No se pudo escribir la sesión de prueba."
-                        }
-                    )
-                }
-                if (ok) {
-                    syncRealSleepData()
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        statusMessage = "Falta permiso de escritura en Health Connect: ${err.localizedMessage ?: ""}"
-                    )
-                }
-            }
+    fun updateProfile(name: String, age: Int) {
+        val updated = _uiState.value.profile.copy(name = name.trim(), age = age.coerceIn(5, 110))
+        prefs.saveProfile(updated)
+        recompute(updated, _uiState.value.goal)
+    }
+
+    fun updateGoal(transform: (UserSleepGoal) -> UserSleepGoal) {
+        val updatedGoal = transform(_uiState.value.goal)
+        prefs.saveGoal(updatedGoal)
+        val eval = recompute(_uiState.value.profile, updatedGoal)
+        applySchedules(updatedGoal, eval, _uiState.value.profile.name)
+    }
+
+    private fun recompute(profile: UserProfile, goal: UserSleepGoal): SleepEvaluation {
+        val eval = SleepScoreCalculator.evaluate(
+            _uiState.value.sessions.firstOrNull(),
+            _uiState.value.sessions,
+            goal,
+            profile.name
+        )
+        _uiState.update { it.copy(profile = profile, goal = goal, evaluation = eval) }
+        return eval
+    }
+
+    private fun applySchedules(goal: UserSleepGoal, eval: SleepEvaluation, name: String) {
+        SleepAlarmScheduler.scheduleBedtimeReminder(appContext, goal, eval.recommendedBedtime, name)
+        SleepAlarmScheduler.scheduleWakeAlarm(appContext, goal, name)
+    }
+
+    fun sendTestBedtimeNotification() {
+        val state = _uiState.value
+        val rec = state.evaluation.recommendedBedtime
+        val intent = Intent(appContext, BedtimeNotificationReceiver::class.java).apply {
+            action = SleepAlarmScheduler.ACTION_BEDTIME_REMINDER
+            putExtra("user_name", state.profile.name)
+            putExtra("bedtime_label", SleepScoreCalculator.formatTime(rec.hour, rec.minute))
+            putExtra("minutes_before", state.goal.reminderMinutesBefore)
+            putExtra("is_test", true)
         }
+        appContext.sendBroadcast(intent)
+        _uiState.update { it.copy(statusMessage = "Notificación de prueba enviada.") }
     }
 
-    fun updateTargetHours(hours: Float) {
-        val newGoal = _uiState.value.goal.copy(targetHours = hours)
-        val eval = SleepScoreCalculator.evaluate(_uiState.value.sessions.firstOrNull(), newGoal)
-        _uiState.update { it.copy(goal = newGoal, evaluation = eval) }
-    }
-
-    fun updateTargetBedtimeHour(hour: Int) {
-        val newGoal = _uiState.value.goal.copy(targetBedtimeHour = hour)
-        val eval = SleepScoreCalculator.evaluate(_uiState.value.sessions.firstOrNull(), newGoal)
-        _uiState.update { it.copy(goal = newGoal, evaluation = eval) }
+    fun sendTestWakeAlarm() {
+        SleepAlarmScheduler.scheduleTestAlarmInSeconds(
+            appContext, seconds = 5, userName = _uiState.value.profile.name
+        )
+        _uiState.update { it.copy(statusMessage = "Alarma de prueba programada en 5 segundos.") }
     }
 
     fun onPetTapped() {
         _uiState.update { it.copy(petTapCount = it.petTapCount + 1) }
-    }
-
-    fun clearStatusMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
     }
 }
