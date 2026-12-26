@@ -1,0 +1,209 @@
+package com.sleeppet.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sleeppet.app.data.SleepScoreCalculator
+import com.sleeppet.app.ui.SleepPetUiState
+import com.sleeppet.app.ui.components.SleepStageTimeline
+import com.sleeppet.app.ui.components.WeeklySleepBarChart
+import com.sleeppet.app.ui.theme.DreamMint
+import com.sleeppet.app.ui.theme.MoonLavender
+import com.sleeppet.app.ui.theme.NightBackground
+import com.sleeppet.app.ui.theme.NightSurface
+import com.sleeppet.app.ui.theme.StarCyan
+import com.sleeppet.app.ui.theme.TextPrimary
+import com.sleeppet.app.ui.theme.TextSecondary
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun HistoryScreen(state: SleepPetUiState) {
+    val latest = state.sessions.firstOrNull()
+    val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale("es", "AR"))
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NightBackground)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                "Fases e historial",
+                color = TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Desglose compatible con Samsung Health / Galaxy Fit2",
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+        }
+
+        if (latest != null) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = NightSurface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Última noche",
+                                color = TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                latest.formattedDuration(),
+                                color = StarCyan,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SleepStageTimeline(record = latest)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            ScorePill("Duración", "${state.evaluation.durationPoints}/50")
+                            ScorePill("Calidad", "${state.evaluation.qualityPoints}/30")
+                            ScorePill("Horario", "${state.evaluation.consistencyPoints}/20")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.sessions.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = NightSurface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            "Últimos 7 días (meta: ${"%.1f".format(state.goal.targetHours)} h)",
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        WeeklySleepBarChart(
+                            sessions = state.sessions,
+                            targetHours = state.goal.targetHours
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                "Registros (${state.sessions.size})",
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (state.sessions.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = NightSurface),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text(
+                        "No hay sesiones cargadas todavía. Conectá Health Connect o activá el simulador en Ajustes.",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        } else {
+            items(state.sessions, key = { it.id }) { rec ->
+                val eval = SleepScoreCalculator.evaluate(rec, state.goal)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = NightSurface),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                rec.date.format(dateFmt).replaceFirstChar { it.uppercase() },
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "${rec.formattedRange()} • ${rec.shortSourceName()}",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                rec.formattedDuration(),
+                                color = DreamMint,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "${eval.score} pts • ${eval.mood.displayName}",
+                                color = MoonLavender,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun ScorePill(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = TextSecondary, fontSize = 11.sp)
+        Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
