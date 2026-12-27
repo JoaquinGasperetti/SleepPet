@@ -1,0 +1,1 @@
+# SleepPet Wear OS rules

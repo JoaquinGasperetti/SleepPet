@@ -20,3 +20,9 @@ Versión actualizada sobre tu repositorio `joaquingasperetti/sleeppet`, conserva
    - Usa `AlarmManager` (`setAlarmClock` / `setExactAndAllowWhileIdle`) y tono real de alarma con botón **Apagar alarma**.
    - Se reprograma automáticamente tras reiniciar el teléfono (`BootReceiver`).
    - Incluye botones **Probar aviso** y **Probar alarma (5s)** en **Ajustes**.
+
+## Novedades en v7 (Multi-reloj y Bandas cerradas)
+- **Módulo `:wear` (Wear OS):** app, **Tile** y **Complication** (`SHORT_TEXT` / `LONG_TEXT`) sincronizados en vivo desde el teléfono vía **Wearable Data Layer API** (`/sleeppet/lumi_state`).
+- **Notificaciones espejadas optimizadas:** `BedtimeNotificationReceiver` y `WatchNotificationHelper` ahora adjuntan imagen dinámica de Lumi (`NotificationCompat.BigPictureStyle` + `largeIcon`) con texto compacto legible en bandas angostas.
+- **Exportador de fondos a galería (`LumiWallpaperExporter`):** guarda PNG de Lumi en `Pictures/SleepPet` en formato **Banda (vertical 480×1100)** o **Reloj (cuadrado 480×480)** para esferas tipo *Foto* (Galaxy Fit2/Fit3, Xiaomi, Amazfit, Huawei, etc.).
+- **Plantillas en `watch_companions/`:** esqueletos listos para **Amazfit (Zepp OS)** y **Xiaomi Smart Band (Vela OS)**.

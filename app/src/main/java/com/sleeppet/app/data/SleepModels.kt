@@ -6,9 +6,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/**
- * Etapas de sueño normalizadas compatibles con cualquier smartwatch o app de salud vía Health Connect.
- */
 enum class SleepStageKind(val label: String) {
     AWAKE("Despierto"),
     LIGHT("Ligero"),
@@ -98,9 +95,99 @@ data class SleepRecordUi(
     fun shortSourceName(): String = knownHealthSourceLabel(sourcePackage)
 }
 
+enum class StressLevel(val label: String) {
+    CALM("Calmo"),
+    NORMAL("Normal"),
+    ELEVATED("Elevado"),
+    HIGH("Alto"),
+    UNKNOWN("Sin datos")
+}
+
+enum class ActivityLevel(val label: String) {
+    VERY_ACTIVE("Muy activa"),
+    ACTIVE("Activa"),
+    LIGHT("Ligera"),
+    SEDENTARY("Baja"),
+    UNKNOWN("Sin datos")
+}
+
 /**
- * Mapea paquetes de apps de salud y smartwatches populares a nombres legibles.
+ * Resumen diario de signos vitales y actividad física leídos desde Health Connect.
+ * El estrés se estima de forma transparente usando VFC (HRV RMSSD) y frecuencia cardíaca.
  */
+data class DailyWellnessSnapshot(
+    val latestHeartRateBpm: Long? = null,
+    val avgHeartRateBpm: Long? = null,
+    val restingHeartRateBpm: Long? = null,
+    val hrvRmssdMs: Double? = null,
+    val stepsToday: Long? = null,
+    val activeCaloriesToday: Double? = null,
+    val exerciseMinutesToday: Long = 0L,
+    val exerciseSessionsCount: Int = 0
+) {
+    val stressScore: Int?
+        get() {
+            val hrv = hrvRmssdMs
+            val rhr = restingHeartRateBpm
+            val hr = latestHeartRateBpm ?: avgHeartRateBpm
+            if (hrv == null && rhr == null && hr == null) return null
+
+            var score = 50
+            if (hrv != null) {
+                score = when {
+                    hrv >= 70.0 -> 20
+                    hrv >= 55.0 -> 32
+                    hrv >= 40.0 -> 48
+                    hrv >= 28.0 -> 66
+                    else -> 82
+                }
+            }
+            if (rhr != null) {
+                val adj = when {
+                    rhr <= 56L -> -10
+                    rhr <= 65L -> -2
+                    rhr <= 74L -> 8
+                    rhr <= 82L -> 18
+                    else -> 26
+                }
+                score = if (hrv != null) score + (adj / 2) else 48 + adj
+            } else if (hrv == null && hr != null) {
+                score = when {
+                    hr <= 65L -> 28
+                    hr <= 78L -> 46
+                    hr <= 92L -> 66
+                    else -> 82
+                }
+            }
+            return score.coerceIn(5, 98)
+        }
+
+    val stressLevel: StressLevel
+        get() = when (val s = stressScore) {
+            null -> StressLevel.UNKNOWN
+            in 0..30 -> StressLevel.CALM
+            in 31..55 -> StressLevel.NORMAL
+            in 56..74 -> StressLevel.ELEVATED
+            else -> StressLevel.HIGH
+        }
+
+    val activityLevel: ActivityLevel
+        get() {
+            val steps = stepsToday
+            val exMin = exerciseMinutesToday
+            if (steps == null && exMin == 0L && (activeCaloriesToday ?: 0.0) <= 0.0) {
+                return ActivityLevel.UNKNOWN
+            }
+            val safeSteps = steps ?: 0L
+            return when {
+                safeSteps >= 9000L || exMin >= 45L -> ActivityLevel.VERY_ACTIVE
+                safeSteps >= 6000L || exMin >= 25L -> ActivityLevel.ACTIVE
+                safeSteps >= 2500L || exMin >= 10L -> ActivityLevel.LIGHT
+                else -> ActivityLevel.SEDENTARY
+            }
+        }
+}
+
 fun knownHealthSourceLabel(packageName: String): String = when {
     packageName.contains("shealth", ignoreCase = true) -> "Samsung Health"
     packageName.contains("google.android.apps.fitness", ignoreCase = true) -> "Google Fit"
@@ -128,24 +215,28 @@ data class HealthAppEntry(
 )
 
 /**
- * 12 estados distintos de la mascota Lumi según duración, fases (profundo/REM/ligero),
- * interrupciones, consistencia horaria y deuda de sueño acumulada.
+ * 16 estados distintos de Lumi combinando sueño, pulsaciones, estrés estimado (VFC/FC)
+ * y actividad física diaria.
  */
 enum class PetMood(
     val displayName: String,
     val badgeText: String,
     val energyLabel: String
 ) {
-    RADIANT("Radiante", "Descanso ideal", "100%"),
+    RADIANT("Radiante", "Descanso y vitalidad ideales", "100%"),
+    ATHLETIC("En forma", "Buen sueño y mucha actividad", "96%"),
     ENERGETIC("Energética", "Batería llena", "92%"),
+    ZEN("Zen", "Estrés bajo y calma total", "90%"),
     PEACEFUL("Serena", "Sueño continuo", "86%"),
     DREAMY("Soñadora", "REM destacado", "84%"),
     RECOVERING("Recuperándose", "Buen sueño profundo", "78%"),
     HAPPY("Contenta", "Buen equilibrio", "75%"),
     NOCTURNAL("Trasnochada", "Horario tardío", "64%"),
-    GROGGY("Aturdida", "Sueño fragmentado", "56%"),
-    RESTLESS("Inquieta", "Pocas fases profundas", "52%"),
-    SLEEPY("Somnolienta", "Faltan horas", "46%"),
+    OVERTRAINED("Sobrecargada", "Mucha actividad y poco sueño", "58%"),
+    GROGGY("Aturdida", "Sueño fragmentado", "54%"),
+    STRESSED("Estresada", "Tensión fisiológica elevada", "50%"),
+    RESTLESS("Inquieta", "Pocas fases profundas", "48%"),
+    SLEEPY("Somnolienta", "Faltan horas", "44%"),
     EXHAUSTED("Agotada", "Déficit severo", "28%"),
     WAITING("Esperando datos", "Conectá tu app de salud", "—")
 }

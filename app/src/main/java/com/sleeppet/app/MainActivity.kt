@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Settings
@@ -34,6 +35,7 @@ import com.sleeppet.app.ui.SleepPetViewModel
 import com.sleeppet.app.ui.screens.HistoryScreen
 import com.sleeppet.app.ui.screens.HomeScreen
 import com.sleeppet.app.ui.screens.OnboardingScreen
+import com.sleeppet.app.ui.screens.RitualScreen
 import com.sleeppet.app.ui.screens.SettingsScreen
 import com.sleeppet.app.ui.theme.NightSurface
 import com.sleeppet.app.ui.theme.SleepPetTheme
@@ -58,8 +60,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
-    HOME("Mascota", Icons.Rounded.Pets),
-    HISTORY("Historial", Icons.Rounded.BarChart),
+    HOME("Lumi", Icons.Rounded.Pets),
+    PROGRESS("Progreso", Icons.Rounded.BarChart),
+    RITUAL("Ritual", Icons.Rounded.AutoAwesome),
     SETTINGS("Ajustes", Icons.Rounded.Settings)
 }
 
@@ -127,11 +130,25 @@ private fun SleepPetApp(viewModel: SleepPetViewModel) {
                     state = state,
                     onPetTap = viewModel::onPetTapped,
                     onSyncClick = viewModel::syncRealSleepData,
-                    onGoToSettings = { selectedTab = AppTab.SETTINGS.ordinal }
+                    onGoToProgress = { selectedTab = AppTab.PROGRESS.ordinal },
+                    onGoToRitual = { selectedTab = AppTab.RITUAL.ordinal },
+                    onGoToSettings = { selectedTab = AppTab.SETTINGS.ordinal },
+                    onBreathingCompleted = viewModel::onBreathingCompleted,
+                    onToggleTuckIn = viewModel::onToggleTuckIn
                 )
             }
-            AppTab.HISTORY -> Box(modifier) {
+            AppTab.PROGRESS -> Box(modifier) {
                 HistoryScreen(state = state)
+            }
+            AppTab.RITUAL -> Box(modifier) {
+                RitualScreen(
+                    state = state,
+                    onSaveCheckIn = viewModel::onSaveCheckIn,
+                    onAccessoryClick = viewModel::onAccessoryClicked,
+                    onUpdateGoal = viewModel::updateGoal,
+                    onRequestNotificationPermission = requestNotifications,
+                    onOpenExactAlarmSettings = { SleepAlarmScheduler.openExactAlarmSettings(context) }
+                )
             }
             AppTab.SETTINGS -> Box(modifier) {
                 SettingsScreen(
@@ -147,7 +164,9 @@ private fun SleepPetApp(viewModel: SleepPetViewModel) {
                     onUpdateProfile = viewModel::updateProfile,
                     onUpdateGoal = viewModel::updateGoal,
                     onTestNotification = viewModel::sendTestBedtimeNotification,
-                    onTestAlarm = viewModel::sendTestWakeAlarm
+                    onTestAlarm = viewModel::sendTestWakeAlarm,
+                    onSendWatchPreview = viewModel::sendWatchPreviewNotification,
+                    onExportWatchWallpaper = viewModel::exportWatchWallpaper
                 )
             }
         }

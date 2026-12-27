@@ -35,21 +35,21 @@ class PermissionsRationaleActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        "Cómo usa SleepPet tus datos de sueño",
+                        "Cómo usa SleepPet tus datos de salud",
                         color = TextPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        "SleepPet solo lee tus sesiones de sueño (duración, eficiencia y fases ligero, profundo, REM y despierto) desde Health Connect para calcular tu puntaje de descanso, actualizar el estado de ánimo de Lumi y recomendarte horarios para ir a dormir.",
+                        "SleepPet lee localmente desde Health Connect tus sesiones de sueño (duración, eficiencia y fases), pulsaciones, FC en reposo, variabilidad cardíaca (VFC para estimar estrés), pasos, calorías activas y sesiones de ejercicio únicamente para calcular el estado de ánimo de Lumi y recomendarte cuándo descansar.",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        "Funciona con cualquier smartwatch o app compatible con Health Connect. Todos los datos se procesan localmente en tu teléfono y nunca se envían a servidores externos.",
+                        "Todos los datos permanecen en tu dispositivo y nunca se envían a servidores externos.",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp

@@ -1,0 +1,47 @@
+<template>
+  <div class="container">
+    <text class="emoji">🌙</text>
+    <text class="title">Lumi</text>
+    <text class="mood">{{ mood }}</text>
+    <text class="meta">{{ summary }}</text>
+  </div>
+</template>
+
+<script>
+export default {
+  private: {
+    mood: 'Listo para descansar',
+    summary: 'SleepPet · Vela OS'
+  }
+}
+</script>
+
+<style>
+.container {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background-color: #0b1120;
+  width: 100%;
+  height: 100%;
+}
+.emoji {
+  font-size: 56px;
+  margin-bottom: 12px;
+}
+.title {
+  color: #67e8f9;
+  font-size: 38px;
+  font-weight: bold;
+}
+.mood {
+  color: #f8fafc;
+  font-size: 28px;
+  margin-top: 8px;
+}
+.meta {
+  color: #94a3b8;
+  font-size: 22px;
+  margin-top: 8px;
+}
+</style>

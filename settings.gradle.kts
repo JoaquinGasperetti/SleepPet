@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SleepPet"
-include(":app")
+include(":app", ":wear")

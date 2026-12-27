@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.sleeppet.app.data.PetAccessory
 import com.sleeppet.app.data.PetMood
 import com.sleeppet.app.ui.theme.AmberYawn
 import com.sleeppet.app.ui.theme.CoralTired
@@ -41,13 +42,17 @@ import kotlin.math.sin
 
 fun moodAccentColor(mood: PetMood): Color = when (mood) {
     PetMood.RADIANT -> DreamMint
+    PetMood.ATHLETIC -> Color(0xFF4ADE80)
     PetMood.ENERGETIC -> Color(0xFF22D3EE)
+    PetMood.ZEN -> Color(0xFF67E8F9)
     PetMood.PEACEFUL -> Color(0xFF93C5FD)
     PetMood.DREAMY -> Color(0xFFC084FC)
     PetMood.RECOVERING -> Color(0xFF2DD4BF)
     PetMood.HAPPY -> MoonLavender
     PetMood.NOCTURNAL -> Color(0xFF818CF8)
+    PetMood.OVERTRAINED -> Color(0xFFF97316)
     PetMood.GROGGY -> Color(0xFFF59E0B)
+    PetMood.STRESSED -> Color(0xFFF43F5E)
     PetMood.RESTLESS -> Color(0xFFFB923C)
     PetMood.SLEEPY -> AmberYawn
     PetMood.EXHAUSTED -> CoralTired
@@ -60,7 +65,9 @@ fun SleepMascot(
     tapCount: Int,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 220.dp
+    size: Dp = 220.dp,
+    equippedAccessory: PetAccessory = PetAccessory.NONE,
+    tuckedIn: Boolean = false
 ) {
     val infinite = rememberInfiniteTransition(label = "mascot_idle")
 
@@ -70,11 +77,11 @@ fun SleepMascot(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (mood) {
-                    PetMood.RADIANT, PetMood.ENERGETIC -> 1450
-                    PetMood.RESTLESS -> 1700
+                    PetMood.RADIANT, PetMood.ENERGETIC, PetMood.ATHLETIC -> 1350
+                    PetMood.STRESSED, PetMood.RESTLESS -> 1600
                     PetMood.HAPPY, PetMood.DREAMY -> 2150
-                    PetMood.PEACEFUL, PetMood.RECOVERING -> 2600
-                    PetMood.NOCTURNAL, PetMood.GROGGY -> 2900
+                    PetMood.ZEN, PetMood.PEACEFUL, PetMood.RECOVERING -> 2900
+                    PetMood.NOCTURNAL, PetMood.GROGGY, PetMood.OVERTRAINED -> 2950
                     PetMood.SLEEPY -> 3300
                     PetMood.EXHAUSTED -> 3900
                     PetMood.WAITING -> 2500
@@ -104,13 +111,17 @@ fun SleepMascot(
 
     val (bodyTop, bodyBottom) = when (mood) {
         PetMood.RADIANT -> Color(0xFF8EF0E0) to Color(0xFF3B82F6)
+        PetMood.ATHLETIC -> Color(0xFF86EFAC) to Color(0xFF059669)
         PetMood.ENERGETIC -> Color(0xFF67E8F9) to Color(0xFF2563EB)
+        PetMood.ZEN -> Color(0xFFA5F3FC) to Color(0xFF6366F1)
         PetMood.PEACEFUL -> Color(0xFFBAE6FD) to Color(0xFF6366F1)
         PetMood.DREAMY -> Color(0xFFE9D5FF) to Color(0xFF9333EA)
         PetMood.RECOVERING -> Color(0xFF99F6E4) to Color(0xFF0F766E)
         PetMood.HAPPY -> Color(0xFFA9B8FF) to Color(0xFF6B5CE7)
         PetMood.NOCTURNAL -> Color(0xFF818CF8) to Color(0xFF312E81)
+        PetMood.OVERTRAINED -> Color(0xFFFED7AA) to Color(0xFFEA580C)
         PetMood.GROGGY -> Color(0xFFFDE68A) to Color(0xFFB45309)
+        PetMood.STRESSED -> Color(0xFFFECDD3) to Color(0xFFBE123C)
         PetMood.RESTLESS -> Color(0xFFFDBA74) to Color(0xFF9A3412)
         PetMood.SLEEPY -> Color(0xFF9C93C4) to Color(0xFF5E548E)
         PetMood.EXHAUSTED -> Color(0xFF7B7691) to Color(0xFF474259)
@@ -118,8 +129,8 @@ fun SleepMascot(
     }
 
     val auraColor = moodAccentColor(mood).copy(alpha = when (mood) {
-        PetMood.RADIANT, PetMood.ENERGETIC -> 0.36f
-        PetMood.DREAMY, PetMood.PEACEFUL -> 0.30f
+        PetMood.RADIANT, PetMood.ENERGETIC, PetMood.ATHLETIC -> 0.36f
+        PetMood.DREAMY, PetMood.PEACEFUL, PetMood.ZEN -> 0.32f
         PetMood.EXHAUSTED -> 0.16f
         else -> 0.22f
     })
@@ -140,10 +151,10 @@ fun SleepMascot(
             val cy = h / 2f
 
             val bobAmp = when (mood) {
-                PetMood.RADIANT, PetMood.ENERGETIC -> h * 0.038f
+                PetMood.RADIANT, PetMood.ENERGETIC, PetMood.ATHLETIC -> h * 0.040f
                 PetMood.DREAMY -> h * 0.028f
-                PetMood.HAPPY, PetMood.PEACEFUL, PetMood.RECOVERING -> h * 0.020f
-                PetMood.RESTLESS -> h * 0.015f
+                PetMood.HAPPY, PetMood.PEACEFUL, PetMood.ZEN, PetMood.RECOVERING -> h * 0.020f
+                PetMood.STRESSED, PetMood.RESTLESS -> h * 0.015f
                 PetMood.EXHAUSTED -> h * 0.007f
                 else -> h * 0.012f
             }
@@ -151,7 +162,6 @@ fun SleepMascot(
             val scaleX = 1f + sin(breathPhase) * 0.025f
             val scaleY = 1f - sin(breathPhase) * 0.02f
 
-            // Aura
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(auraColor, Color.Transparent),
@@ -162,7 +172,16 @@ fun SleepMascot(
                 center = Offset(cx, cy + bobOffset)
             )
 
-            // Sombra
+            // Halo zen
+            if (mood == PetMood.ZEN) {
+                drawOval(
+                    color = Color(0xFF67E8F9).copy(alpha = 0.65f),
+                    topLeft = Offset(cx - w * 0.22f, cy - h * 0.35f + bobOffset * 0.5f),
+                    size = Size(w * 0.44f, h * 0.09f),
+                    style = Stroke(width = w * 0.018f)
+                )
+            }
+
             val shadowScale = 1f - (bobOffset / (h * 0.16f)).coerceIn(-0.1f, 0.15f)
             drawOval(
                 color = Color.Black.copy(alpha = 0.30f),
@@ -176,16 +195,16 @@ fun SleepMascot(
                 pivot = Offset(cx, cy + bobOffset)
             ) {
                 val bodyW = w * 0.58f
-                val bodyH = if (mood == PetMood.EXHAUSTED || mood == PetMood.GROGGY) h * 0.44f else h * 0.50f
+                val bodyH = if (mood == PetMood.EXHAUSTED || mood == PetMood.GROGGY || mood == PetMood.OVERTRAINED) {
+                    h * 0.44f
+                } else h * 0.50f
                 val bodyY = cy - bodyH / 2f + bobOffset +
-                    (if (mood == PetMood.EXHAUSTED) h * 0.05f else 0f)
+                    (if (mood == PetMood.EXHAUSTED || mood == PetMood.OVERTRAINED) h * 0.04f else 0f)
                 val bodyLeft = cx - bodyW / 2f
 
-                // Orejitas
                 drawCircle(bodyTop, radius = w * 0.085f, center = Offset(bodyLeft + bodyW * 0.18f, bodyY + bodyH * 0.10f))
                 drawCircle(bodyTop, radius = w * 0.085f, center = Offset(bodyLeft + bodyW * 0.82f, bodyY + bodyH * 0.10f))
 
-                // Cuerpo
                 drawRoundRect(
                     brush = Brush.verticalGradient(listOf(bodyTop, bodyBottom), bodyY, bodyY + bodyH),
                     topLeft = Offset(bodyLeft, bodyY),
@@ -193,14 +212,24 @@ fun SleepMascot(
                     cornerRadius = CornerRadius(bodyW * 0.46f, bodyW * 0.46f)
                 )
 
-                // Pancita
                 drawOval(
                     color = Color.White.copy(alpha = 0.22f),
                     topLeft = Offset(cx - bodyW * 0.30f, bodyY + bodyH * 0.52f),
                     size = Size(bodyW * 0.60f, bodyH * 0.36f)
                 )
 
-                // Accesorios según estado
+                // Vincha deportiva
+                if (mood == PetMood.ATHLETIC || mood == PetMood.OVERTRAINED) {
+                    val bandColor = if (mood == PetMood.ATHLETIC) Color(0xFF10B981) else Color(0xFFFB923C)
+                    drawRoundRect(
+                        color = bandColor,
+                        topLeft = Offset(bodyLeft + bodyW * 0.04f, bodyY + bodyH * 0.18f),
+                        size = Size(bodyW * 0.92f, bodyH * 0.10f),
+                        cornerRadius = CornerRadius(12f, 12f)
+                    )
+                }
+
+                // Gorrito de dormir
                 if (mood == PetMood.SLEEPY || mood == PetMood.EXHAUSTED || mood == PetMood.NOCTURNAL) {
                     val hatColor = if (mood == PetMood.NOCTURNAL) Color(0xFF1E1B4B) else Color(0xFF4F46E5)
                     val hatPath = Path().apply {
@@ -213,8 +242,8 @@ fun SleepMascot(
                     drawCircle(Color(0xFFFDE68A), radius = w * 0.036f, center = Offset(cx + bodyW * 0.39f, bodyY - h * 0.02f))
                 }
 
+                // Bufanda
                 if (mood == PetMood.RECOVERING) {
-                    // Bufanda acogedora
                     drawRoundRect(
                         color = Color(0xFFFDE68A),
                         topLeft = Offset(cx - bodyW * 0.38f, bodyY + bodyH * 0.62f),
@@ -223,31 +252,98 @@ fun SleepMascot(
                     )
                 }
 
-                // Mejillas
                 val eyeY = bodyY + bodyH * 0.44f
                 val eyeOffsetX = bodyW * 0.20f
                 val cheekAlpha = when (mood) {
-                    PetMood.RADIANT, PetMood.ENERGETIC, PetMood.DREAMY -> 0.55f
-                    PetMood.HAPPY, PetMood.PEACEFUL, PetMood.RECOVERING -> 0.40f
+                    PetMood.RADIANT, PetMood.ENERGETIC, PetMood.ATHLETIC, PetMood.DREAMY -> 0.55f
+                    PetMood.HAPPY, PetMood.PEACEFUL, PetMood.ZEN, PetMood.RECOVERING -> 0.40f
                     else -> 0.18f
                 }
                 val cheek = Color(0xFFFF8FAB).copy(alpha = cheekAlpha)
                 drawOval(cheek, Offset(cx - eyeOffsetX - w * 0.07f, eyeY + h * 0.035f), Size(w * 0.075f, h * 0.035f))
                 drawOval(cheek, Offset(cx + eyeOffsetX - w * 0.005f, eyeY + h * 0.035f), Size(w * 0.075f, h * 0.035f))
 
-                drawFace(mood, cx, eyeY, eyeOffsetX, w, h)
+                drawFace(if (tuckedIn) PetMood.PEACEFUL else mood, cx, eyeY, eyeOffsetX, w, h)
+
+                // Accesorio desbloqueable equipado
+                when (equippedAccessory) {
+                    PetAccessory.HEART_PIN -> {
+                        drawCircle(Color(0xFFFB7185), w * 0.032f, Offset(cx - bodyW * 0.24f, bodyY + bodyH * 0.14f))
+                        drawCircle(Color(0xFFFFB3C1), w * 0.015f, Offset(cx - bodyW * 0.26f, bodyY + bodyH * 0.12f))
+                    }
+                    PetAccessory.GOLDEN_CAP -> {
+                        val cap = Path().apply {
+                            moveTo(cx - bodyW * 0.28f, bodyY + bodyH * 0.06f)
+                            quadraticTo(cx, bodyY - h * 0.16f, cx + bodyW * 0.28f, bodyY + bodyH * 0.06f)
+                            close()
+                        }
+                        drawPath(cap, Color(0xFFFBBF24))
+                        drawCircle(Color.White, w * 0.028f, Offset(cx, bodyY - h * 0.055f))
+                    }
+                    PetAccessory.SKY_SCARF -> {
+                        drawRoundRect(
+                            Color(0xFF38BDF8),
+                            Offset(cx - bodyW * 0.40f, bodyY + bodyH * 0.64f),
+                            Size(bodyW * 0.80f, bodyH * 0.13f),
+                            CornerRadius(14f, 14f)
+                        )
+                    }
+                    PetAccessory.STAR_CROWN -> {
+                        val crown = Path().apply {
+                            moveTo(cx - bodyW * 0.22f, bodyY + bodyH * 0.04f)
+                            lineTo(cx - bodyW * 0.18f, bodyY - h * 0.08f)
+                            lineTo(cx - bodyW * 0.07f, bodyY - h * 0.01f)
+                            lineTo(cx, bodyY - h * 0.11f)
+                            lineTo(cx + bodyW * 0.07f, bodyY - h * 0.01f)
+                            lineTo(cx + bodyW * 0.18f, bodyY - h * 0.08f)
+                            lineTo(cx + bodyW * 0.22f, bodyY + bodyH * 0.04f)
+                            close()
+                        }
+                        drawPath(crown, Color(0xFFFDE047))
+                    }
+                    PetAccessory.CHILL_SHADES -> {
+                        drawRoundRect(Color(0xFF0F172A), Offset(cx - eyeOffsetX - w * 0.06f, eyeY - h * 0.028f), Size(w * 0.12f, h * 0.056f), CornerRadius(10f, 10f))
+                        drawRoundRect(Color(0xFF0F172A), Offset(cx + eyeOffsetX - w * 0.06f, eyeY - h * 0.028f), Size(w * 0.12f, h * 0.056f), CornerRadius(10f, 10f))
+                        drawLine(Color(0xFF0F172A), Offset(cx - w * 0.03f, eyeY), Offset(cx + w * 0.03f, eyeY), w * 0.014f)
+                    }
+                    PetAccessory.NONE -> Unit
+                }
+
+                // Frazada acogedora cuando el usuario arropa a Lumi
+                if (tuckedIn) {
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(Color(0xFF6366F1), Color(0xFF312E81))),
+                        topLeft = Offset(bodyLeft - w * 0.05f, bodyY + bodyH * 0.54f),
+                        size = Size(bodyW + w * 0.10f, bodyH * 0.52f),
+                        cornerRadius = CornerRadius(24f, 24f)
+                    )
+                    drawLine(
+                        color = Color(0xFFA78BFA).copy(alpha = 0.7f),
+                        start = Offset(bodyLeft - w * 0.02f, bodyY + bodyH * 0.59f),
+                        end = Offset(bodyLeft + bodyW + w * 0.02f, bodyY + bodyH * 0.59f),
+                        strokeWidth = w * 0.020f,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
 
-            // Partículas temáticas por estado
             when (mood) {
                 PetMood.RADIANT -> {
                     drawSparkle(Offset(cx - w * 0.35f, cy - h * 0.26f - floatPhase * 14f), w * 0.048f, AmberYawn)
                     drawSparkle(Offset(cx + w * 0.36f, cy - h * 0.20f + floatPhase * 10f), w * 0.040f, StarCyan)
                     drawSparkle(Offset(cx + w * 0.28f, cy + h * 0.18f - floatPhase * 10f), w * 0.032f, DreamMint)
                 }
+                PetMood.ATHLETIC -> {
+                    drawSparkle(Offset(cx + w * 0.36f, cy - h * 0.22f - floatPhase * 12f), w * 0.044f, Color(0xFF4ADE80))
+                    drawLightning(Offset(cx - w * 0.36f, cy - h * 0.22f - floatPhase * 8f), w * 0.055f, Color(0xFFFDE047))
+                }
                 PetMood.ENERGETIC -> {
                     drawLightning(Offset(cx + w * 0.34f, cy - h * 0.24f - floatPhase * 10f), w * 0.06f, Color(0xFFFDE047))
                     drawSparkle(Offset(cx - w * 0.33f, cy - h * 0.18f + floatPhase * 8f), w * 0.035f, Color(0xFF22D3EE))
+                }
+                PetMood.ZEN -> {
+                    drawSparkle(Offset(cx - w * 0.33f, cy - h * 0.16f - floatPhase * 10f), w * 0.030f, Color(0xFF67E8F9))
+                    drawSparkle(Offset(cx + w * 0.33f, cy - h * 0.12f - floatPhase * 12f), w * 0.026f, Color(0xFFE0F2FE))
                 }
                 PetMood.DREAMY -> {
                     drawCircle(Color(0xFFE9D5FF).copy(alpha = 0.7f), w * 0.025f, Offset(cx + w * 0.28f, cy - h * 0.16f - floatPhase * 12f))
@@ -263,8 +359,12 @@ fun SleepMascot(
                 PetMood.NOCTURNAL -> {
                     drawCrescentMoon(Offset(cx + w * 0.34f, cy - h * 0.24f - floatPhase * 8f), w * 0.055f, Color(0xFFFDE68A))
                 }
-                PetMood.GROGGY -> {
-                    drawCircle(StarCyan.copy(alpha = 0.8f), w * 0.022f, Offset(cx + w * 0.29f, cy - h * 0.14f + floatPhase * 10f))
+                PetMood.OVERTRAINED, PetMood.GROGGY -> {
+                    drawCircle(StarCyan.copy(alpha = 0.85f), w * 0.024f, Offset(cx + w * 0.30f, cy - h * 0.14f + floatPhase * 10f))
+                }
+                PetMood.STRESSED -> {
+                    drawZigZag(Offset(cx - w * 0.36f, cy - h * 0.24f - floatPhase * 6f), w * 0.06f, Color(0xFFF43F5E))
+                    drawZigZag(Offset(cx + w * 0.24f, cy - h * 0.22f - floatPhase * 8f), w * 0.05f, Color(0xFFF43F5E))
                 }
                 PetMood.RESTLESS -> {
                     drawZigZag(Offset(cx - w * 0.36f, cy - h * 0.22f - floatPhase * 6f), w * 0.06f, Color(0xFFFB923C))
@@ -290,7 +390,7 @@ private fun DrawScope.drawFace(
     val r = w * 0.042f
 
     when (mood) {
-        PetMood.RADIANT, PetMood.ENERGETIC -> {
+        PetMood.RADIANT, PetMood.ENERGETIC, PetMood.ATHLETIC -> {
             listOf(lx, rx).forEach { ex ->
                 drawCircle(ink, radius = r * 1.15f, center = Offset(ex, eyeY))
                 drawCircle(Color.White, radius = r * 0.42f, center = Offset(ex - r * 0.3f, eyeY - r * 0.3f))
@@ -302,8 +402,7 @@ private fun DrawScope.drawFace(
             }
             drawPath(mouth, ink, style = Stroke(w * 0.019f, cap = StrokeCap.Round))
         }
-        PetMood.PEACEFUL -> {
-            // Ojos cerrados felices
+        PetMood.PEACEFUL, PetMood.ZEN -> {
             listOf(lx, rx).forEach { ex ->
                 val arc = Path().apply {
                     moveTo(ex - r * 1.1f, eyeY + r * 0.2f)
@@ -318,9 +417,7 @@ private fun DrawScope.drawFace(
             drawPath(mouth, ink, style = Stroke(w * 0.016f, cap = StrokeCap.Round))
         }
         PetMood.DREAMY -> {
-            listOf(lx, rx).forEach { ex ->
-                drawSparkle(Offset(ex, eyeY), r * 1.15f, ink)
-            }
+            listOf(lx, rx).forEach { ex -> drawSparkle(Offset(ex, eyeY), r * 1.15f, ink) }
             val mouth = Path().apply {
                 moveTo(cx - w * 0.045f, eyeY + h * 0.065f)
                 quadraticTo(cx, eyeY + h * 0.10f, cx + w * 0.045f, eyeY + h * 0.065f)
@@ -338,6 +435,25 @@ private fun DrawScope.drawFace(
             }
             drawPath(mouth, ink, style = Stroke(w * 0.016f, cap = StrokeCap.Round))
         }
+        PetMood.STRESSED -> {
+            // Cejas tensas y boca ondulada
+            drawLine(ink, Offset(lx - r, eyeY - r * 1.1f), Offset(lx + r, eyeY - r * 0.6f), w * 0.016f, StrokeCap.Round)
+            drawLine(ink, Offset(rx - r, eyeY - r * 0.6f), Offset(rx + r, eyeY - r * 1.1f), w * 0.016f, StrokeCap.Round)
+            listOf(lx, rx).forEach { ex -> drawCircle(ink, radius = r * 0.85f, center = Offset(ex, eyeY)) }
+            val wavy = Path().apply {
+                moveTo(cx - w * 0.055f, eyeY + h * 0.085f)
+                quadraticTo(cx - w * 0.02f, eyeY + h * 0.06f, cx, eyeY + h * 0.085f)
+                quadraticTo(cx + w * 0.02f, eyeY + h * 0.11f, cx + w * 0.055f, eyeY + h * 0.085f)
+            }
+            drawPath(wavy, ink, style = Stroke(w * 0.016f, cap = StrokeCap.Round))
+        }
+        PetMood.OVERTRAINED -> {
+            listOf(lx, rx).forEach { ex ->
+                drawLine(ink, Offset(ex - r * 0.9f, eyeY - r * 0.4f), Offset(ex + r * 0.9f, eyeY + r * 0.4f), w * 0.016f, StrokeCap.Round)
+                drawLine(ink, Offset(ex + r * 0.9f, eyeY - r * 0.4f), Offset(ex - r * 0.9f, eyeY + r * 0.4f), w * 0.016f, StrokeCap.Round)
+            }
+            drawOval(ink, Offset(cx - w * 0.03f, eyeY + h * 0.065f), Size(w * 0.06f, h * 0.035f))
+        }
         PetMood.NOCTURNAL -> {
             listOf(lx, rx).forEach { ex ->
                 drawCircle(ink, radius = r * 0.95f, center = Offset(ex, eyeY))
@@ -347,7 +463,6 @@ private fun DrawScope.drawFace(
             drawLine(ink, Offset(cx - w * 0.04f, eyeY + h * 0.075f), Offset(cx + w * 0.04f, eyeY + h * 0.075f), w * 0.015f, StrokeCap.Round)
         }
         PetMood.GROGGY -> {
-            // Ojos distintos (mareo)
             drawCircle(ink, radius = r * 0.9f, center = Offset(lx, eyeY), style = Stroke(w * 0.016f))
             drawCircle(ink, radius = r * 0.35f, center = Offset(lx, eyeY))
             drawLine(ink, Offset(rx - r, eyeY - r * 0.2f), Offset(rx + r, eyeY + r * 0.2f), w * 0.018f, StrokeCap.Round)
@@ -359,9 +474,7 @@ private fun DrawScope.drawFace(
             drawPath(wavy, ink, style = Stroke(w * 0.015f, cap = StrokeCap.Round))
         }
         PetMood.RESTLESS -> {
-            listOf(lx, rx).forEach { ex ->
-                drawCircle(ink, radius = r * 0.85f, center = Offset(ex + r * 0.25f, eyeY))
-            }
+            listOf(lx, rx).forEach { ex -> drawCircle(ink, radius = r * 0.85f, center = Offset(ex + r * 0.25f, eyeY)) }
             val mouth = Path().apply {
                 moveTo(cx - w * 0.05f, eyeY + h * 0.085f)
                 quadraticTo(cx, eyeY + h * 0.06f, cx + w * 0.05f, eyeY + h * 0.085f)

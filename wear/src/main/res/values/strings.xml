@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">SleepPet</string>
+    <string name="tile_label">Lumi</string>
+    <string name="tile_description">Estado de Lumi, sueño y racha en tu muñeca</string>
+    <string name="complication_label">Estado de Lumi</string>
+</resources>

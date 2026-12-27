@@ -35,6 +35,7 @@ import com.sleeppet.app.data.HealthConnectState
 import com.sleeppet.app.data.SleepScoreCalculator
 import com.sleeppet.app.data.UserSleepGoal
 import com.sleeppet.app.ui.SleepPetUiState
+import com.sleeppet.app.watch.WatchWallpaperFormat
 import com.sleeppet.app.ui.theme.AmberYawn
 import com.sleeppet.app.ui.theme.CoralTired
 import com.sleeppet.app.ui.theme.DreamMint
@@ -59,7 +60,9 @@ fun SettingsScreen(
     onUpdateProfile: (String, Int) -> Unit,
     onUpdateGoal: ((UserSleepGoal) -> UserSleepGoal) -> Unit,
     onTestNotification: () -> Unit,
-    onTestAlarm: () -> Unit
+    onTestAlarm: () -> Unit,
+    onSendWatchPreview: () -> Unit,
+    onExportWatchWallpaper: (WatchWallpaperFormat) -> Unit
 ) {
     var editName by remember(state.profile.name) { mutableStateOf(state.profile.name) }
     var editAge by remember(state.profile.age) { mutableStateOf(state.profile.age.toString()) }
@@ -76,7 +79,7 @@ fun SettingsScreen(
     ) {
         Text("Dispositivos & Ajustes", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
-        // Diagnóstico de sincronización (clave para detectar problemas en testers)
+        // Diagnóstico de sincronización
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = NightSurface),
@@ -86,13 +89,13 @@ fun SettingsScreen(
                 Text("Diagnóstico de sincronización", color = StarCyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text("Estado SDK: ${diag.sdkStatusLabel}", color = TextPrimary, fontSize = 12.sp)
                 Text(
-                    "Permiso lectura sueño: ${if (state.hasHealthReadPermission) "CONCEDIDO" else "PENDIENTE"}",
+                    "Permisos activos: ${if (diag.grantedMetricLabels.isEmpty()) "Ninguno" else diag.grantedMetricLabels.joinToString(", ")}",
                     color = if (state.hasHealthReadPermission) DreamMint else AmberYawn,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    "Sesiones leídas (30d): ${diag.totalRawRecords} crudas / ${diag.totalDisplayedRecords} únicas",
+                    "Sesiones sueño (30d): ${diag.totalRawRecords} crudas / ${diag.totalDisplayedRecords} únicas",
                     color = TextPrimary, fontSize = 12.sp
                 )
                 Text(
@@ -100,26 +103,22 @@ fun SettingsScreen(
                     color = TextSecondary, fontSize = 12.sp
                 )
                 diag.latestRecordEnd?.let { latestEnd ->
-                    Text(
-                        "Última sesión en Health Connect: ${timeFmt.format(latestEnd)}",
-                        color = DreamMint, fontSize = 12.sp
-                    )
+                    Text("Última sesión en Health Connect: ${timeFmt.format(latestEnd)}", color = DreamMint, fontSize = 12.sp)
                 }
                 diag.lastSyncTime?.let { syncAt ->
-                    Text(
-                        "Última lectura de SleepPet: ${timeFmt.format(syncAt)}",
-                        color = TextSecondary, fontSize = 11.sp
-                    )
+                    Text("Última lectura de SleepPet: ${timeFmt.format(syncAt)}", color = TextSecondary, fontSize = 11.sp)
                 }
                 diag.errorDetail?.let { err ->
                     Text("Detalle: $err", color = CoralTired, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "¿Ves el sueño en Samsung Health pero acá figura 0 o desactualizado? En Samsung Health → Ajustes → Health Connect desactivá y volvé a activar el permiso de escribir Sueño, quitá el ahorro de batería en Samsung Health y volvé a tocar Sincronizar.",
-                    color = AmberYawn,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    "Nota: El estrés se estima de forma orientativa a partir de la VFC (HRV RMSSD) y la frecuencia cardíaca registradas por tu reloj.",
+                    color = TextSecondary, fontSize = 11.sp, lineHeight = 15.sp
+                )
+                Text(
+                    "Si Samsung Health no aparece, en Samsung Health → Ajustes → Health Connect desactivá y volvé a activar el permiso de escribir datos y quitá el ahorro de batería.",
+                    color = AmberYawn, fontSize = 11.sp, lineHeight = 15.sp
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,30 +158,34 @@ fun SettingsScreen(
             }
         }
 
-        // Health Connect
+        // Health Connect permisos
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = NightSurface),
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Health Connect (universal)", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Permisos de Health Connect", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 val (statusText, statusColor) = when (state.healthConnectState) {
                     HealthConnectState.AVAILABLE ->
-                        if (state.hasHealthReadPermission) "Conectado con permiso de lectura de sueño" to DreamMint
-                        else "Disponible (falta conceder permiso)" to AmberYawn
+                        if (state.hasHealthReadPermission) "Conectado (sueño + métricas opcionales)" to DreamMint
+                        else "Disponible (falta conceder permisos)" to AmberYawn
                     HealthConnectState.NEEDS_UPDATE -> "Requiere actualización en Play Store" to AmberYawn
                     HealthConnectState.UNAVAILABLE -> "No disponible en este dispositivo" to CoralTired
                 }
                 Text(statusText, color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Sueño, pulsaciones, FC en reposo, VFC (estrés), pasos, calorías activas y ejercicio.",
+                    color = TextSecondary, fontSize = 11.sp
+                )
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = onRequestHealthPermissions,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = MoonLavender)
                 ) {
-                    Text(if (state.hasHealthReadPermission) "Revisar permiso de sueño" else "Conceder permiso de sueño")
+                    Text(if (state.hasHealthReadPermission) "Revisar permisos" else "Conceder permisos de salud")
                 }
             }
         }
@@ -259,7 +262,48 @@ fun SettingsScreen(
             }
         }
 
-        // Apps y marcas de smartwatch compatibles
+
+        // Relojes y Bandas (multi-ecosistema)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NightSurface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Lumi en tu reloj o banda", color = StarCyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "• Bandas cerradas (Galaxy Fit2/Fit3, Huawei, Garmin, Fitbit): reciben notificaciones cortas con imagen de Lumi (BigPictureStyle) y podés guardar un fondo para la esfera Foto.
+" +
+                        "• Wear OS (Galaxy Watch 4+, Pixel Watch, etc.): incluye app, Tile y Complication con sincronización en vivo.
+" +
+                        "• Amazfit (Zepp OS) y Xiaomi Smart Band (Vela): plantillas incluidas en /watch_companions.",
+                    color = TextSecondary, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                Button(
+                    onClick = onSendWatchPreview,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MoonLavender)
+                ) {
+                    Text("Enviar vista previa al reloj/banda")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { onExportWatchWallpaper(WatchWallpaperFormat.BAND_PORTRAIT) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Fondo Banda", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onExportWatchWallpaper(WatchWallpaperFormat.WATCH_SQUARE) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Fondo Reloj", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // Apps y marcas compatibles
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = NightSurface),
@@ -268,7 +312,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Apps y smartwatches compatibles", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "En tu app de salud, activá la sincronización con Health Connect y permití escribir Sueño.",
+                    "En tu app de salud, activá la sincronización con Health Connect y permití escribir Sueño, FC y Actividad.",
                     color = TextSecondary, fontSize = 12.sp
                 )
                 state.supportedApps.forEach { app ->

@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Lectura universal de sueño vía Health Connect (todas las marcas) -->
+    <!-- Permisos de lectura universal vía Health Connect (todas las marcas) -->
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
 
     <!-- Notificaciones de recomendación para dormir (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -12,6 +18,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Compatibilidad de exportación de fondos en Android 9 (en Android 10+ usa MediaStore sin permiso) -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- Detección de Health Connect y apps de salud de múltiples fabricantes -->
     <queries>
@@ -50,13 +60,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Android 13 e inferiores: explicación de permisos de Health Connect -->
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
         </activity>
 
-        <!-- Android 14+: política de privacidad de Health Connect -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
             android:exported="true"
@@ -74,17 +82,14 @@
             android:label="@string/privacy_title"
             android:theme="@style/Theme.SleepPet" />
 
-        <!-- Notificaciones inteligentes para ir a dormir -->
         <receiver
             android:name=".notifications.BedtimeNotificationReceiver"
             android:exported="false" />
 
-        <!-- Alarma de despertar + acción para silenciar -->
         <receiver
             android:name=".notifications.WakeAlarmReceiver"
             android:exported="false" />
 
-        <!-- Reprogramación de recordatorios y alarma al reiniciar el teléfono -->
         <receiver
             android:name=".notifications.BootReceiver"
             android:exported="true">
@@ -92,6 +97,22 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+
+        <receiver
+            android:name=".widget.SleepPetWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sleeppet_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".notifications.BedtimeActionReceiver"
+            android:exported="false" />
 
     </application>
 </manifest>

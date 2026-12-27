@@ -7,7 +7,14 @@ import android.net.Uri
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Instant
@@ -20,32 +27,34 @@ data class HealthSyncDiagnostics(
     val totalRawRecords: Int = 0,
     val totalDisplayedRecords: Int = 0,
     val detectedSources: List<String> = emptyList(),
+    val grantedMetricLabels: List<String> = emptyList(),
     val lastSyncTime: Instant? = null,
     val latestRecordEnd: Instant? = null,
     val errorDetail: String? = null
 )
 
-/**
- * Integración universal y robusta con Android Health Connect (solo lectura).
- * Corrige problemas comunes en dispositivos Samsung / One UI y otras marcas:
- * - No cachea un cliente null si Health Connect se instaló o actualizó después.
- * - Pagina con pageToken y ascendingOrder = false para traer siempre lo más reciente.
- * - Tolera desfases de reloj/zona horaria con un margen superior de +12 h.
- * - Deduplica sesiones superpuestas priorizando las que incluyen fases (profundo/REM).
- * - Soporta Health Connect integrado en Android 14+ y la app de Play Store en Android <= 13.
- */
 class HealthConnectManager(private val context: Context) {
 
     val providerPackageName = "com.google.android.apps.healthdata"
 
     val readSleepPermission = HealthPermission.getReadPermission(SleepSessionRecord::class)
+    val readHeartRatePermission = HealthPermission.getReadPermission(HeartRateRecord::class)
+    val readRestingHrPermission = HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+    val readHrvPermission = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)
+    val readStepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
+    val readCaloriesPermission = HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class)
+    val readExercisePermission = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
 
-    val permissions: Set<String> = setOf(readSleepPermission)
+    val permissions: Set<String> = setOf(
+        readSleepPermission,
+        readHeartRatePermission,
+        readRestingHrPermission,
+        readHrvPermission,
+        readStepsPermission,
+        readCaloriesPermission,
+        readExercisePermission
+    )
 
-    /**
-     * Obtiene el cliente dinámicamente para evitar quedar bloqueado en null si el usuario
-     * instaló o actualizó Health Connect mientras la app estaba abierta.
-     */
     private fun getClientOrNull(): HealthConnectClient? {
         if (checkAvailability() != HealthConnectState.AVAILABLE) return null
         return runCatching {
@@ -84,28 +93,45 @@ class HealthConnectManager(private val context: Context) {
         return "$state • $mode"
     }
 
+    suspend fun getGrantedPermissions(): Set<String> {
+        val hc = getClientOrNull() ?: return emptySet()
+        return runCatching { hc.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+    }
+
     suspend fun hasReadPermission(): Boolean {
-        val hc = getClientOrNull() ?: return false
-        val granted = hc.permissionController.getGrantedPermissions()
-        return granted.contains(readSleepPermission)
+        return getGrantedPermissions().contains(readSleepPermission)
+    }
+
+    private fun formatGrantedMetrics(granted: Set<String>): List<String> {
+        val list = mutableListOf<String>()
+        if (granted.contains(readSleepPermission)) list.add("Sueño")
+        if (granted.contains(readHeartRatePermission)) list.add("FC")
+        if (granted.contains(readRestingHrPermission)) list.add("FC reposo")
+        if (granted.contains(readHrvPermission)) list.add("VFC/Estrés")
+        if (granted.contains(readStepsPermission)) list.add("Pasos")
+        if (granted.contains(readCaloriesPermission)) list.add("Calorías")
+        if (granted.contains(readExercisePermission)) list.add("Ejercicio")
+        return list
     }
 
     /**
-     * Lee TODAS las sesiones reales de sueño paginando correctamente los últimos [daysBack] días.
-     * Devuelve los registros limpios + un objeto de diagnóstico para detectar fácilmente si
-     * Samsung Health (u otra app) todavía no escribió los datos en Health Connect.
+     * Lee sueño (30 días, paginado y deduplicado) + bienestar diario (pulsaciones, estrés est., actividad).
      */
-    suspend fun readSleepSessionsWithDiagnostics(
+    suspend fun readAllWithDiagnostics(
         daysBack: Long = 30
-    ): Pair<List<SleepRecordUi>, HealthSyncDiagnostics> {
-        val hc = getClientOrNull() ?: return emptyList<SleepRecordUi>() to HealthSyncDiagnostics(
-            sdkStatusLabel = sdkStatusDescription(),
-            lastSyncTime = Instant.now(),
-            errorDetail = "Health Connect no está disponible o requiere actualización."
+    ): Triple<List<SleepRecordUi>, DailyWellnessSnapshot, HealthSyncDiagnostics> {
+        val hc = getClientOrNull() ?: return Triple(
+            emptyList(),
+            DailyWellnessSnapshot(),
+            HealthSyncDiagnostics(
+                sdkStatusLabel = sdkStatusDescription(),
+                lastSyncTime = Instant.now(),
+                errorDetail = "Health Connect no está disponible o requiere actualización."
+            )
         )
 
+        val granted = getGrantedPermissions()
         val zone = ZoneId.systemDefault()
-        // Margen superior +12h para no omitir sesiones ante pequeños desfases de reloj o huso horario
         val end = Instant.now().plus(12, ChronoUnit.HOURS)
         val start = LocalDate.now(zone)
             .minusDays(daysBack + 1)
@@ -114,22 +140,23 @@ class HealthConnectManager(private val context: Context) {
             .toInstant()
 
         val rawRecords = mutableListOf<SleepSessionRecord>()
-        var pageToken: String? = null
-        var safetyPages = 0
-
-        do {
-            val request = ReadRecordsRequest(
-                recordType = SleepSessionRecord::class,
-                timeRangeFilter = TimeRangeFilter.between(start, end),
-                ascendingOrder = false,
-                pageSize = 200,
-                pageToken = pageToken
-            )
-            val response = hc.readRecords(request)
-            rawRecords.addAll(response.records)
-            pageToken = response.pageToken
-            safetyPages++
-        } while (!pageToken.isNullOrEmpty() && safetyPages < 15)
+        if (granted.contains(readSleepPermission)) {
+            var pageToken: String? = null
+            var safetyPages = 0
+            do {
+                val request = ReadRecordsRequest(
+                    recordType = SleepSessionRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                    ascendingOrder = false,
+                    pageSize = 200,
+                    pageToken = pageToken
+                )
+                val response = hc.readRecords(request)
+                rawRecords.addAll(response.records)
+                pageToken = response.pageToken
+                safetyPages++
+            } while (!pageToken.isNullOrEmpty() && safetyPages < 15)
+        }
 
         val mapped = rawRecords
             .sortedWith(
@@ -161,23 +188,140 @@ class HealthConnectManager(private val context: Context) {
             .distinct()
             .sorted()
 
+        val wellness = readTodayWellness(hc, granted, zone)
+
         val diag = HealthSyncDiagnostics(
             sdkStatusLabel = sdkStatusDescription(),
             totalRawRecords = rawRecords.size,
             totalDisplayedRecords = deduped.size,
             detectedSources = sources,
+            grantedMetricLabels = formatGrantedMetrics(granted),
             lastSyncTime = Instant.now(),
             latestRecordEnd = deduped.firstOrNull()?.endTime,
             errorDetail = null
         )
 
-        return deduped to diag
+        return Triple(deduped, wellness, diag)
     }
 
-    /**
-     * Evita mostrar sesiones duplicadas (por ejemplo, cuando Samsung Health y Google Fit
-     * sincronizan la misma noche) priorizando el registro con fases detalladas y mayor duración.
-     */
+    private suspend fun readTodayWellness(
+        hc: HealthConnectClient,
+        granted: Set<String>,
+        zone: ZoneId
+    ): DailyWellnessSnapshot {
+        val now = Instant.now()
+        val todayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+        val last24h = now.minus(24, ChronoUnit.HOURS)
+        val futureEnd = now.plus(2, ChronoUnit.HOURS)
+
+        var latestHr: Long? = null
+        var avgHr: Long? = null
+        var restingHr: Long? = null
+        var hrvMs: Double? = null
+        var steps: Long? = null
+        var activeKcal: Double? = null
+        var exerciseMin = 0L
+        var exerciseCount = 0
+
+        if (granted.contains(readHeartRatePermission)) {
+            runCatching {
+                val res = hc.readRecords(
+                    ReadRecordsRequest(
+                        recordType = HeartRateRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(last24h, futureEnd),
+                        ascendingOrder = false,
+                        pageSize = 200
+                    )
+                )
+                val samples = res.records.flatMap { it.samples }.sortedByDescending { it.time }
+                latestHr = samples.firstOrNull()?.beatsPerMinute
+                if (samples.isNotEmpty()) {
+                    avgHr = samples.map { it.beatsPerMinute }.average().toLong()
+                }
+            }
+        }
+
+        if (granted.contains(readRestingHrPermission)) {
+            runCatching {
+                val res = hc.readRecords(
+                    ReadRecordsRequest(
+                        recordType = RestingHeartRateRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(now.minus(7, ChronoUnit.DAYS), futureEnd),
+                        ascendingOrder = false,
+                        pageSize = 20
+                    )
+                )
+                restingHr = res.records.firstOrNull()?.beatsPerMinute
+            }
+        }
+
+        if (granted.contains(readHrvPermission)) {
+            runCatching {
+                val res = hc.readRecords(
+                    ReadRecordsRequest(
+                        recordType = HeartRateVariabilityRmssdRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(now.minus(48, ChronoUnit.HOURS), futureEnd),
+                        ascendingOrder = false,
+                        pageSize = 40
+                    )
+                )
+                hrvMs = res.records.firstOrNull()?.heartRateVariabilityMillis
+            }
+        }
+
+        if (granted.contains(readStepsPermission)) {
+            runCatching {
+                val agg = hc.aggregate(
+                    AggregateRequest(
+                        metrics = setOf(StepsRecord.COUNT_TOTAL),
+                        timeRangeFilter = TimeRangeFilter.between(todayStart, futureEnd)
+                    )
+                )
+                steps = agg[StepsRecord.COUNT_TOTAL]
+            }
+        }
+
+        if (granted.contains(readCaloriesPermission)) {
+            runCatching {
+                val agg = hc.aggregate(
+                    AggregateRequest(
+                        metrics = setOf(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL),
+                        timeRangeFilter = TimeRangeFilter.between(todayStart, futureEnd)
+                    )
+                )
+                activeKcal = agg[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
+            }
+        }
+
+        if (granted.contains(readExercisePermission)) {
+            runCatching {
+                val res = hc.readRecords(
+                    ReadRecordsRequest(
+                        recordType = ExerciseSessionRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(todayStart, futureEnd),
+                        ascendingOrder = false,
+                        pageSize = 50
+                    )
+                )
+                exerciseCount = res.records.size
+                exerciseMin = res.records.sumOf {
+                    ((it.endTime.epochSecond - it.startTime.epochSecond) / 60L).coerceAtLeast(0L)
+                }
+            }
+        }
+
+        return DailyWellnessSnapshot(
+            latestHeartRateBpm = latestHr,
+            avgHeartRateBpm = avgHr,
+            restingHeartRateBpm = restingHr,
+            hrvRmssdMs = hrvMs,
+            stepsToday = steps,
+            activeCaloriesToday = activeKcal,
+            exerciseMinutesToday = exerciseMin,
+            exerciseSessionsCount = exerciseCount
+        )
+    }
+
     private fun deduplicateOverlapping(records: List<SleepRecordUi>): List<SleepRecordUi> {
         val result = mutableListOf<SleepRecordUi>()
         for (candidate in records) {
@@ -205,9 +349,6 @@ class HealthConnectManager(private val context: Context) {
         return result.sortedByDescending { it.endTime }
     }
 
-    /**
-     * Lista apps de salud compatibles y marca cuáles están instaladas en el teléfono.
-     */
     fun getSupportedHealthApps(): List<HealthAppEntry> {
         val catalog = listOf(
             HealthAppEntry("Samsung Health", "com.sec.android.app.shealth", "Galaxy Watch, Fit2/Fit3, Ring"),

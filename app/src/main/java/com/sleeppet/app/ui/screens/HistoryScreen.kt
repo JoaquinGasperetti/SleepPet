@@ -23,9 +23,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sleeppet.app.data.SleepScoreCalculator
+import com.sleeppet.app.data.StressLevel
 import com.sleeppet.app.ui.SleepPetUiState
 import com.sleeppet.app.ui.components.SleepStageTimeline
 import com.sleeppet.app.ui.components.WeeklySleepBarChart
+import com.sleeppet.app.ui.theme.AmberYawn
+import com.sleeppet.app.ui.theme.CoralTired
 import com.sleeppet.app.ui.theme.DreamMint
 import com.sleeppet.app.ui.theme.MoonLavender
 import com.sleeppet.app.ui.theme.NightBackground
@@ -39,18 +42,49 @@ import java.util.Locale
 @Composable
 fun HistoryScreen(state: SleepPetUiState) {
     val latest = state.sessions.firstOrNull()
+    val w = state.wellness
     val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale("es", "AR"))
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(NightBackground)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Fases e historial", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("Datos reales leídos vía Health Connect (cualquier smartwatch)", color = TextSecondary, fontSize = 13.sp)
+            Text("Progreso", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Sueño, pulsaciones, estrés y actividad", color = TextSecondary, fontSize = 13.sp)
+        }
+
+        // Vitalidad de hoy completa
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NightSurface),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Vitalidad de hoy", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        StatCell("Pulsaciones", w.latestHeartRateBpm?.let { "$it bpm" } ?: "—", CoralTired)
+                        StatCell("FC reposo", w.restingHeartRateBpm?.let { "$it bpm" } ?: "—", Color(0xFFFDA4AF))
+                        StatCell("VFC (RMSSD)", w.hrvRmssdMs?.let { "${it.toInt()} ms" } ?: "—", MoonLavender)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val sColor = when (w.stressLevel) {
+                            StressLevel.CALM -> DreamMint
+                            StressLevel.NORMAL -> StarCyan
+                            StressLevel.ELEVATED -> AmberYawn
+                            StressLevel.HIGH -> CoralTired
+                            StressLevel.UNKNOWN -> TextSecondary
+                        }
+                        StatCell("Estrés est.", w.stressLevel.label, sColor)
+                        StatCell("Pasos", w.stepsToday?.toString() ?: "—", Color(0xFF4ADE80))
+                        StatCell("Ejercicio", if (w.exerciseMinutesToday > 0L) "${w.exerciseMinutesToday} min" else "—", StarCyan)
+                    }
+                }
+            }
         }
 
         if (latest != null) {
@@ -92,10 +126,7 @@ fun HistoryScreen(state: SleepPetUiState) {
                             color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                         )
                         if (state.evaluation.weeklyDebtMinutes > 0L) {
-                            Text(
-                                "Deuda acumulada: ${state.evaluation.weeklyDebtMinutes} min",
-                                color = Color(0xFFFBBF24), fontSize = 12.sp
-                            )
+                            Text("Deuda acumulada: ${state.evaluation.weeklyDebtMinutes} min", color = AmberYawn, fontSize = 12.sp)
                         }
                         Spacer(Modifier.height(12.dp))
                         WeeklySleepBarChart(sessions = state.sessions, targetHours = state.goal.targetHours)
@@ -105,7 +136,7 @@ fun HistoryScreen(state: SleepPetUiState) {
         }
 
         item {
-            Text("Registros reales (${state.sessions.size})", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Historial (${state.sessions.size})", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
 
         if (state.sessions.isEmpty()) {
@@ -116,14 +147,14 @@ fun HistoryScreen(state: SleepPetUiState) {
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Text(
-                        "Todavía no se encontraron sesiones reales en Health Connect. Asegurate de vincular tu app de salud (Samsung Health, Google Fit, Fitbit, Garmin, Mi Fitness, Zepp, Oura, etc.) en la pestaña Dispositivos & Ajustes.",
+                        "Todavía no hay registros en Health Connect. Revisá la pestaña Ajustes → Diagnóstico para vincular tu reloj.",
                         color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(16.dp)
                     )
                 }
             }
         } else {
             items(state.sessions, key = { it.id }) { rec ->
-                val eval = SleepScoreCalculator.evaluate(rec, state.sessions, state.goal, state.profile.name)
+                val eval = SleepScoreCalculator.evaluate(rec, state.sessions, state.goal, state.profile.name, state.wellness)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = NightSurface),
@@ -147,7 +178,15 @@ fun HistoryScreen(state: SleepPetUiState) {
             }
         }
 
-        item { Spacer(Modifier.height(12.dp)) }
+        item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(label, color = TextSecondary, fontSize = 11.sp)
+        Text(value, color = color, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }
 
