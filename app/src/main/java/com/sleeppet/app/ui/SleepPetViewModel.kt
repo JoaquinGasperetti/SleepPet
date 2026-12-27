@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.sleeppet.app.data.HealthAppEntry
 import com.sleeppet.app.data.HealthConnectManager
 import com.sleeppet.app.data.HealthConnectState
+import com.sleeppet.app.data.HealthSyncDiagnostics
 import com.sleeppet.app.data.SleepEvaluation
 import com.sleeppet.app.data.SleepRecordUi
 import com.sleeppet.app.data.SleepScoreCalculator
@@ -35,6 +36,7 @@ data class SleepPetUiState(
     val isLoading: Boolean = false,
     val sessions: List<SleepRecordUi> = emptyList(),
     val supportedApps: List<HealthAppEntry> = emptyList(),
+    val diagnostics: HealthSyncDiagnostics = HealthSyncDiagnostics(),
     val evaluation: SleepEvaluation = SleepScoreCalculator.evaluate(null, emptyList(), UserSleepGoal()),
     val statusMessage: String? = null,
     val petTapCount: Int = 0
@@ -59,7 +61,8 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
                 profile = profile,
                 goal = goal,
                 evaluation = eval,
-                supportedApps = healthConnectManager.getSupportedHealthApps()
+                supportedApps = healthConnectManager.getSupportedHealthApps(),
+                diagnostics = HealthSyncDiagnostics(sdkStatusLabel = healthConnectManager.sdkStatusDescription())
             )
         }
         refreshSystemStatus()
@@ -79,11 +82,12 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
                 healthConnectState = hcState,
                 hasNotificationPermission = notifOk,
                 canScheduleExactAlarms = exactAlarmOk,
-                supportedApps = healthConnectManager.getSupportedHealthApps()
+                supportedApps = healthConnectManager.getSupportedHealthApps(),
+                diagnostics = it.diagnostics.copy(sdkStatusLabel = healthConnectManager.sdkStatusDescription())
             )
         }
 
-        if (hcState == HealthConnectState.AVAILABLE) {
+        if (hcState == HealthConnectState.AVAILABLE && !_uiState.value.isLoading) {
             viewModelScope.launch {
                 val readOk = runCatching { healthConnectManager.hasReadPermission() }.getOrDefault(false)
                 _uiState.update { it.copy(hasHealthReadPermission = readOk) }
@@ -156,8 +160,9 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
         prefs.saveProfile(profile)
         prefs.saveGoal(finalGoal)
 
+        val primary = pickPrimarySleepSession(_uiState.value.sessions)
         val eval = SleepScoreCalculator.evaluate(
-            _uiState.value.sessions.firstOrNull(),
+            primary,
             _uiState.value.sessions,
             finalGoal,
             profile.name
@@ -170,7 +175,16 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
         refreshSystemStatus()
     }
 
+    /**
+     * Para el estado de ánimo de Lumi priorizamos la sesión principal más reciente (>= 3 h)
+     * para evitar que una siesta corta pise el sueño de toda la noche.
+     */
+    private fun pickPrimarySleepSession(sessions: List<SleepRecordUi>): SleepRecordUi? {
+        return sessions.firstOrNull { it.totalMinutes >= 180L } ?: sessions.firstOrNull()
+    }
+
     fun syncRealSleepData() {
+        if (_uiState.value.isLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, statusMessage = null) }
             val hcState = healthConnectManager.checkAvailability()
@@ -179,6 +193,10 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         isLoading = false,
                         healthConnectState = hcState,
+                        diagnostics = it.diagnostics.copy(
+                            sdkStatusLabel = healthConnectManager.sdkStatusDescription(),
+                            errorDetail = "Health Connect no disponible o requiere actualización."
+                        ),
                         statusMessage = "Health Connect no está disponible o requiere actualización."
                     )
                 }
@@ -191,6 +209,10 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         isLoading = false,
                         hasHealthReadPermission = false,
+                        diagnostics = it.diagnostics.copy(
+                            sdkStatusLabel = healthConnectManager.sdkStatusDescription(),
+                            errorDetail = "Falta permiso de lectura de sueño en Health Connect."
+                        ),
                         statusMessage = "Concedé el permiso de lectura de sueño en Health Connect."
                     )
                 }
@@ -198,27 +220,33 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
             }
 
             runCatching {
-                healthConnectManager.readSleepSessions(daysBack = 14)
-            }.onSuccess { realSessions ->
+                healthConnectManager.readSleepSessionsWithDiagnostics(daysBack = 30)
+            }.onSuccess { (realSessions, diag) ->
                 val goal = _uiState.value.goal
                 val profile = _uiState.value.profile
+                val primary = pickPrimarySleepSession(realSessions)
                 val eval = SleepScoreCalculator.evaluate(
-                    realSessions.firstOrNull(),
+                    primary,
                     realSessions,
                     goal,
                     profile.name
                 )
+                val msg = when {
+                    realSessions.isNotEmpty() -> {
+                        val src = diag.detectedSources.joinToString(", ").ifBlank { "Health Connect" }
+                        "Actualizado: ${realSessions.size} sesiones ($src)."
+                    }
+                    else ->
+                        "Health Connect no tiene sesiones de los últimos 30 días. Revisá en Ajustes → Diagnóstico."
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         hasHealthReadPermission = true,
                         sessions = realSessions,
+                        diagnostics = diag,
                         evaluation = eval,
-                        statusMessage = if (realSessions.isNotEmpty()) {
-                            "Actualizado: ${realSessions.size} sesiones reales desde Health Connect."
-                        } else {
-                            "Sin datos en los últimos 14 días. Sincronizá tu app de salud con Health Connect."
-                        }
+                        statusMessage = msg
                     )
                 }
                 if (goal.bedtimeReminderEnabled) {
@@ -230,6 +258,10 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        diagnostics = it.diagnostics.copy(
+                            sdkStatusLabel = healthConnectManager.sdkStatusDescription(),
+                            errorDetail = err.localizedMessage ?: err.javaClass.simpleName
+                        ),
                         statusMessage = "Error al leer Health Connect: ${err.localizedMessage ?: "desconocido"}"
                     )
                 }
@@ -251,8 +283,9 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun recompute(profile: UserProfile, goal: UserSleepGoal): SleepEvaluation {
+        val primary = pickPrimarySleepSession(_uiState.value.sessions)
         val eval = SleepScoreCalculator.evaluate(
-            _uiState.value.sessions.firstOrNull(),
+            primary,
             _uiState.value.sessions,
             goal,
             profile.name

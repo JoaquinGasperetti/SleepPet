@@ -44,6 +44,8 @@ import com.sleeppet.app.ui.theme.NightSurface
 import com.sleeppet.app.ui.theme.StarCyan
 import com.sleeppet.app.ui.theme.TextPrimary
 import com.sleeppet.app.ui.theme.TextSecondary
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SettingsScreen(
@@ -61,6 +63,8 @@ fun SettingsScreen(
 ) {
     var editName by remember(state.profile.name) { mutableStateOf(state.profile.name) }
     var editAge by remember(state.profile.age) { mutableStateOf(state.profile.age.toString()) }
+    val timeFmt = DateTimeFormatter.ofPattern("dd/MM HH:mm:ss").withZone(ZoneId.systemDefault())
+    val diag = state.diagnostics
 
     Column(
         modifier = Modifier
@@ -71,6 +75,63 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Dispositivos & Ajustes", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+        // Diagnóstico de sincronización (clave para detectar problemas en testers)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NightSurface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Diagnóstico de sincronización", color = StarCyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Estado SDK: ${diag.sdkStatusLabel}", color = TextPrimary, fontSize = 12.sp)
+                Text(
+                    "Permiso lectura sueño: ${if (state.hasHealthReadPermission) "CONCEDIDO" else "PENDIENTE"}",
+                    color = if (state.hasHealthReadPermission) DreamMint else AmberYawn,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "Sesiones leídas (30d): ${diag.totalRawRecords} crudas / ${diag.totalDisplayedRecords} únicas",
+                    color = TextPrimary, fontSize = 12.sp
+                )
+                Text(
+                    "Fuentes detectadas: ${if (diag.detectedSources.isEmpty()) "Ninguna todavía" else diag.detectedSources.joinToString(", ")}",
+                    color = TextSecondary, fontSize = 12.sp
+                )
+                diag.latestRecordEnd?.let { latestEnd ->
+                    Text(
+                        "Última sesión en Health Connect: ${timeFmt.format(latestEnd)}",
+                        color = DreamMint, fontSize = 12.sp
+                    )
+                }
+                diag.lastSyncTime?.let { syncAt ->
+                    Text(
+                        "Última lectura de SleepPet: ${timeFmt.format(syncAt)}",
+                        color = TextSecondary, fontSize = 11.sp
+                    )
+                }
+                diag.errorDetail?.let { err ->
+                    Text("Detalle: $err", color = CoralTired, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "¿Ves el sueño en Samsung Health pero acá figura 0 o desactualizado? En Samsung Health → Ajustes → Health Connect desactivá y volvé a activar el permiso de escribir Sueño, quitá el ahorro de batería en Samsung Health y volvé a tocar Sincronizar.",
+                    color = AmberYawn,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onSyncReal, modifier = Modifier.weight(1f)) {
+                        Text("Forzar lectura", fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = onOpenHealthConnect, modifier = Modifier.weight(1f)) {
+                        Text("Ver Health Connect", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
 
         // Perfil
         Card(
@@ -122,15 +183,6 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MoonLavender)
                 ) {
                     Text(if (state.hasHealthReadPermission) "Revisar permiso de sueño" else "Conceder permiso de sueño")
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSyncReal, modifier = Modifier.weight(1f)) {
-                        Text("Sincronizar", fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = onOpenHealthConnect, modifier = Modifier.weight(1f)) {
-                        Text("Health Connect", fontSize = 12.sp)
-                    }
                 }
             }
         }

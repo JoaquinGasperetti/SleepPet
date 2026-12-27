@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
@@ -12,11 +13,26 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+data class HealthSyncDiagnostics(
+    val sdkStatusLabel: String = "Sin verificar",
+    val totalRawRecords: Int = 0,
+    val totalDisplayedRecords: Int = 0,
+    val detectedSources: List<String> = emptyList(),
+    val lastSyncTime: Instant? = null,
+    val latestRecordEnd: Instant? = null,
+    val errorDetail: String? = null
+)
 
 /**
- * Integración universal con Android Health Connect (solo lectura).
- * Funciona con Samsung Health, Google Fit, Fitbit, Garmin, Xiaomi Mi Fitness,
- * Amazfit Zepp, Oura, Polar, Withings, WHOOP, Sleep as Android, Health Sync, etc.
+ * Integración universal y robusta con Android Health Connect (solo lectura).
+ * Corrige problemas comunes en dispositivos Samsung / One UI y otras marcas:
+ * - No cachea un cliente null si Health Connect se instaló o actualizó después.
+ * - Pagina con pageToken y ascendingOrder = false para traer siempre lo más reciente.
+ * - Tolera desfases de reloj/zona horaria con un margen superior de +12 h.
+ * - Deduplica sesiones superpuestas priorizando las que incluyen fases (profundo/REM).
+ * - Soporta Health Connect integrado en Android 14+ y la app de Play Store en Android <= 13.
  */
 class HealthConnectManager(private val context: Context) {
 
@@ -26,51 +42,100 @@ class HealthConnectManager(private val context: Context) {
 
     val permissions: Set<String> = setOf(readSleepPermission)
 
-    private val client: HealthConnectClient? by lazy {
-        if (checkAvailability() == HealthConnectState.AVAILABLE) {
-            HealthConnectClient.getOrCreate(context)
-        } else {
-            null
-        }
+    /**
+     * Obtiene el cliente dinámicamente para evitar quedar bloqueado en null si el usuario
+     * instaló o actualizó Health Connect mientras la app estaba abierta.
+     */
+    private fun getClientOrNull(): HealthConnectClient? {
+        if (checkAvailability() != HealthConnectState.AVAILABLE) return null
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                HealthConnectClient.getOrCreate(context)
+            } else {
+                HealthConnectClient.getOrCreate(context, providerPackageName)
+            }
+        }.getOrNull()
     }
 
     fun checkAvailability(): HealthConnectState {
-        return when (HealthConnectClient.getSdkStatus(context, providerPackageName)) {
+        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HealthConnectClient.getSdkStatus(context)
+        } else {
+            HealthConnectClient.getSdkStatus(context, providerPackageName)
+        }
+        return when (status) {
             HealthConnectClient.SDK_AVAILABLE -> HealthConnectState.AVAILABLE
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> HealthConnectState.NEEDS_UPDATE
             else -> HealthConnectState.UNAVAILABLE
         }
     }
 
+    fun sdkStatusDescription(): String {
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            "Sistema (Android ${Build.VERSION.RELEASE})"
+        } else {
+            "App Play Store (Android ${Build.VERSION.RELEASE})"
+        }
+        val state = when (checkAvailability()) {
+            HealthConnectState.AVAILABLE -> "Disponible"
+            HealthConnectState.NEEDS_UPDATE -> "Requiere actualización"
+            HealthConnectState.UNAVAILABLE -> "No disponible"
+        }
+        return "$state • $mode"
+    }
+
     suspend fun hasReadPermission(): Boolean {
-        val hc = client ?: return false
+        val hc = getClientOrNull() ?: return false
         val granted = hc.permissionController.getGrantedPermissions()
         return granted.contains(readSleepPermission)
     }
 
     /**
-     * Lee las sesiones reales de sueño de los últimos [daysBack] días desde cualquier app conectada.
-     * Inicia un día antes al mediodía para no recortar sesiones que empiezan antes de medianoche.
+     * Lee TODAS las sesiones reales de sueño paginando correctamente los últimos [daysBack] días.
+     * Devuelve los registros limpios + un objeto de diagnóstico para detectar fácilmente si
+     * Samsung Health (u otra app) todavía no escribió los datos en Health Connect.
      */
-    suspend fun readSleepSessions(daysBack: Long = 14): List<SleepRecordUi> {
-        val hc = client ?: return emptyList()
+    suspend fun readSleepSessionsWithDiagnostics(
+        daysBack: Long = 30
+    ): Pair<List<SleepRecordUi>, HealthSyncDiagnostics> {
+        val hc = getClientOrNull() ?: return emptyList<SleepRecordUi>() to HealthSyncDiagnostics(
+            sdkStatusLabel = sdkStatusDescription(),
+            lastSyncTime = Instant.now(),
+            errorDetail = "Health Connect no está disponible o requiere actualización."
+        )
+
         val zone = ZoneId.systemDefault()
-        val now = Instant.now()
+        // Margen superior +12h para no omitir sesiones ante pequeños desfases de reloj o huso horario
+        val end = Instant.now().plus(12, ChronoUnit.HOURS)
         val start = LocalDate.now(zone)
             .minusDays(daysBack + 1)
             .atTime(12, 0)
             .atZone(zone)
             .toInstant()
 
-        val response = hc.readRecords(
-            ReadRecordsRequest(
-                recordType = SleepSessionRecord::class,
-                timeRangeFilter = TimeRangeFilter.between(start, now)
-            )
-        )
+        val rawRecords = mutableListOf<SleepSessionRecord>()
+        var pageToken: String? = null
+        var safetyPages = 0
 
-        return response.records
-            .sortedByDescending { it.endTime }
+        do {
+            val request = ReadRecordsRequest(
+                recordType = SleepSessionRecord::class,
+                timeRangeFilter = TimeRangeFilter.between(start, end),
+                ascendingOrder = false,
+                pageSize = 200,
+                pageToken = pageToken
+            )
+            val response = hc.readRecords(request)
+            rawRecords.addAll(response.records)
+            pageToken = response.pageToken
+            safetyPages++
+        } while (!pageToken.isNullOrEmpty() && safetyPages < 15)
+
+        val mapped = rawRecords
+            .sortedWith(
+                compareByDescending<SleepSessionRecord> { it.endTime }
+                    .thenByDescending { it.stages.size }
+            )
             .map { record ->
                 SleepRecordUi(
                     id = record.metadata.id,
@@ -78,15 +143,66 @@ class HealthConnectManager(private val context: Context) {
                     startTime = record.startTime,
                     endTime = record.endTime,
                     sourcePackage = record.metadata.dataOrigin.packageName,
-                    stages = record.stages.map { stage ->
-                        SleepStageBlock(
-                            startTime = stage.startTime,
-                            endTime = stage.endTime,
-                            kind = mapStageType(stage.stage)
-                        )
-                    }
+                    stages = record.stages
+                        .sortedBy { it.startTime }
+                        .map { stage ->
+                            SleepStageBlock(
+                                startTime = stage.startTime,
+                                endTime = stage.endTime,
+                                kind = mapStageType(stage.stage)
+                            )
+                        }
                 )
             }
+
+        val deduped = deduplicateOverlapping(mapped)
+        val sources = rawRecords
+            .map { knownHealthSourceLabel(it.metadata.dataOrigin.packageName) }
+            .distinct()
+            .sorted()
+
+        val diag = HealthSyncDiagnostics(
+            sdkStatusLabel = sdkStatusDescription(),
+            totalRawRecords = rawRecords.size,
+            totalDisplayedRecords = deduped.size,
+            detectedSources = sources,
+            lastSyncTime = Instant.now(),
+            latestRecordEnd = deduped.firstOrNull()?.endTime,
+            errorDetail = null
+        )
+
+        return deduped to diag
+    }
+
+    /**
+     * Evita mostrar sesiones duplicadas (por ejemplo, cuando Samsung Health y Google Fit
+     * sincronizan la misma noche) priorizando el registro con fases detalladas y mayor duración.
+     */
+    private fun deduplicateOverlapping(records: List<SleepRecordUi>): List<SleepRecordUi> {
+        val result = mutableListOf<SleepRecordUi>()
+        for (candidate in records) {
+            val matchIndex = result.indexOfFirst { existing ->
+                val overlapStart = maxOf(existing.startTime, candidate.startTime)
+                val overlapEnd = minOf(existing.endTime, candidate.endTime)
+                val overlapMinutes = ((overlapEnd.epochSecond - overlapStart.epochSecond) / 60L).coerceAtLeast(0L)
+                val minLen = minOf(existing.totalInBedMinutes, candidate.totalInBedMinutes).coerceAtLeast(1L)
+                overlapMinutes >= (minLen * 0.7f)
+            }
+
+            if (matchIndex == -1) {
+                result.add(candidate)
+            } else {
+                val existing = result[matchIndex]
+                val candidateIsBetter =
+                    (candidate.hasDetailedStages && !existing.hasDetailedStages) ||
+                        (candidate.hasDetailedStages == existing.hasDetailedStages &&
+                            candidate.totalMinutes > existing.totalMinutes)
+                if (candidateIsBetter) {
+                    result[matchIndex] = candidate
+                }
+            }
+        }
+        return result.sortedByDescending { it.endTime }
     }
 
     /**
@@ -134,11 +250,18 @@ class HealthConnectManager(private val context: Context) {
     }
 
     fun openHealthConnectSettings() {
-        val intent = Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val actions = listOf(
+            HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS,
+            "android.health.connect.action.HEALTH_CONNECT_SETTINGS",
+            "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
+        )
+        for (action in actions) {
+            val intent = Intent(action).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            if (runCatching { context.startActivity(intent) }.isSuccess) {
+                return
+            }
         }
-        runCatching { context.startActivity(intent) }
-            .onFailure { openHealthConnectPlayStore() }
+        openHealthConnectPlayStore()
     }
 
     fun openHealthConnectPlayStore() {
