@@ -33,3 +33,7 @@ Versión actualizada sobre tu repositorio `joaquingasperetti/sleeppet`, conserva
 - **Sonidos ambiente offline + timer:** lluvia suave, ruido marrón y ruido rosa sintetizados en local en la pestaña **Ritual**.
 - **Identidad visual y escenarios:** ícono adaptativo propio de Lumi (`:app` y `:wear`) y 4 escenarios desbloqueables por nivel (`LumiScene`).
 - **Respaldo JSON y privacidad:** exportación/restauración de progreso (`ProgressBackupManager`), guía rápida de Samsung Health y política de privacidad lista para Play Store en `PermissionsRationaleActivity`.
+
+## Novedades en v9
+- **Health Connect en segundo plano:** permiso `android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND` agregado al manifest y solicitado de forma segura vía `permissionsToRequest()` solo cuando el dispositivo lo soporta.
+- **AudioFocus en `AmbientSoundPlayer`:** pausa en llamadas/alarmas (`AUDIOFOCUS_LOSS_TRANSIENT`), atenúa el volumen con ducking (`AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK`), retoma al recuperar foco y libera el recurso al detenerse.

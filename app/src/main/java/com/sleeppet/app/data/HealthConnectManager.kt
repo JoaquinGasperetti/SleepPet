@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
@@ -44,6 +45,7 @@ class HealthConnectManager(private val context: Context) {
     val readStepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     val readCaloriesPermission = HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class)
     val readExercisePermission = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
+    val readBackgroundPermission = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
     val permissions: Set<String> = setOf(
         readSleepPermission,
@@ -54,6 +56,20 @@ class HealthConnectManager(private val context: Context) {
         readCaloriesPermission,
         readExercisePermission
     )
+
+    fun isBackgroundReadSupported(): Boolean {
+        val hc = getClientOrNull() ?: return false
+        return runCatching {
+            hc.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
+                HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        }.getOrDefault(false)
+    }
+
+    fun permissionsToRequest(): Set<String> = if (isBackgroundReadSupported()) {
+        permissions + readBackgroundPermission
+    } else {
+        permissions
+    }
 
     private fun getClientOrNull(): HealthConnectClient? {
         if (checkAvailability() != HealthConnectState.AVAILABLE) return null
@@ -111,6 +127,7 @@ class HealthConnectManager(private val context: Context) {
         if (granted.contains(readStepsPermission)) list.add("Pasos")
         if (granted.contains(readCaloriesPermission)) list.add("Calorías")
         if (granted.contains(readExercisePermission)) list.add("Ejercicio")
+        if (granted.contains(readBackgroundPermission)) list.add("2do plano")
         return list
     }
 

@@ -98,7 +98,7 @@ private fun SleepPetApp(viewModel: SleepPetViewModel) {
             hasNotificationPermission = state.hasNotificationPermission,
             canScheduleExactAlarms = state.canScheduleExactAlarms,
             onRequestHealthPermission = {
-                healthPermissionsLauncher.launch(viewModel.healthConnectManager.permissions)
+                healthPermissionsLauncher.launch(viewModel.healthConnectManager.permissionsToRequest())
             },
             onRequestNotificationPermission = requestNotifications,
             onOpenExactAlarmSettings = { SleepAlarmScheduler.openExactAlarmSettings(context) },
@@ -155,7 +155,7 @@ private fun SleepPetApp(viewModel: SleepPetViewModel) {
                 SettingsScreen(
                     state = state,
                     onRequestHealthPermissions = {
-                        healthPermissionsLauncher.launch(viewModel.healthConnectManager.permissions)
+                        healthPermissionsLauncher.launch(viewModel.healthConnectManager.permissionsToRequest())
                     },
                     onRequestNotificationPermission = requestNotifications,
                     onOpenExactAlarmSettings = { SleepAlarmScheduler.openExactAlarmSettings(context) },

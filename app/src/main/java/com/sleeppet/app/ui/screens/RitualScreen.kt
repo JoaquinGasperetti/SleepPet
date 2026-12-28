@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,7 +73,8 @@ fun RitualScreen(
     val g = state.gamification
     val eval = state.evaluation
     var selectedTags by remember(g.todayCheckIn?.date) { mutableStateOf(g.todayCheckIn?.tags ?: emptySet()) }
-    val soundPlayer = remember { AmbientSoundPlayer() }
+    val context = LocalContext.current
+    val soundPlayer = remember(context) { AmbientSoundPlayer(context) }
     var isPlayingSound by remember { mutableStateOf(false) }
     var selectedSound by remember { mutableStateOf(AmbientSoundType.RAIN) }
     var selectedTimerMin by remember { mutableStateOf<Int?>(30) }
@@ -324,8 +326,7 @@ fun RitualScreen(
                             isPlayingSound = false
                         } else {
                             soundPlayer.setVolume(soundVolume)
-                            soundPlayer.start(selectedSound, selectedTimerMin) { isPlayingSound = false }
-                            isPlayingSound = true
+                            isPlayingSound = soundPlayer.start(selectedSound, selectedTimerMin) { isPlayingSound = false }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

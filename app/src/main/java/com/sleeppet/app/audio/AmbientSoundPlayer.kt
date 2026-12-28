@@ -1,7 +1,10 @@
 package com.sleeppet.app.audio
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,24 +23,76 @@ enum class AmbientSoundType(val label: String) {
 
 /**
  * Sintetizador liviano 100% offline para la pestaña Ritual (sin archivos MP3).
- * Genera lluvia suave, ruido marrón o ruido rosa en streaming PCM mono 16-bit.
+ * Incluye gestión de AudioFocus (pausa en llamadas/alarmas y baja volumen con ducking).
  */
-class AmbientSoundPlayer {
+class AmbientSoundPlayer(context: Context) {
 
+    private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val scope = CoroutineScope(Dispatchers.Default)
     private var playJob: Job? = null
     private var timerJob: Job? = null
     private var track: AudioTrack? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private var autoStopCallback: (() -> Unit)? = null
 
     @Volatile
     private var volume: Float = 0.45f
+
+    @Volatile
+    private var duckFactor: Float = 1.0f
+
+    @Volatile
+    private var pausedByFocus: Boolean = false
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                stop()
+                autoStopCallback?.invoke()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                pausedByFocus = true
+                runCatching { track?.pause() }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                duckFactor = 0.25f
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                duckFactor = 1.0f
+                if (pausedByFocus) {
+                    pausedByFocus = false
+                    runCatching { track?.play() }
+                }
+            }
+        }
+    }
 
     fun setVolume(value: Float) {
         volume = value.coerceIn(0.05f, 1f)
     }
 
-    fun start(type: AmbientSoundType, timerMinutes: Int?, onAutoStop: () -> Unit) {
+    private fun requestFocus(attrs: AudioAttributes): Boolean {
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attrs)
+            .setOnAudioFocusChangeListener(focusChangeListener)
+            .build()
+        focusRequest = req
+        return audioManager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    fun start(type: AmbientSoundType, timerMinutes: Int?, onAutoStop: () -> Unit): Boolean {
         stop()
+        autoStopCallback = onAutoStop
+
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+        if (!requestFocus(attrs)) {
+            return false
+        }
+
         val sampleRate = 22050
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
@@ -46,12 +101,7 @@ class AmbientSoundPlayer {
         ).coerceAtLeast(sampleRate / 2)
 
         val audioTrack = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
+            .setAudioAttributes(attrs)
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -64,6 +114,8 @@ class AmbientSoundPlayer {
             .build()
 
         track = audioTrack
+        pausedByFocus = false
+        duckFactor = 1.0f
         audioTrack.play()
 
         playJob = scope.launch {
@@ -76,7 +128,11 @@ class AmbientSoundPlayer {
             var lp = 0.0
 
             while (isActive) {
-                val vol = volume.toDouble()
+                if (pausedByFocus) {
+                    delay(120L)
+                    continue
+                }
+                val vol = (volume * duckFactor).toDouble()
                 for (i in buffer.indices) {
                     val white = Random.nextDouble(-1.0, 1.0)
                     val sample = when (type) {
@@ -111,6 +167,7 @@ class AmbientSoundPlayer {
                 onAutoStop()
             }
         }
+        return true
     }
 
     fun stop() {
@@ -118,6 +175,8 @@ class AmbientSoundPlayer {
         timerJob = null
         playJob?.cancel()
         playJob = null
+        pausedByFocus = false
+        duckFactor = 1.0f
         track?.let { t ->
             runCatching {
                 t.pause()
@@ -126,5 +185,9 @@ class AmbientSoundPlayer {
             }
         }
         track = null
+        focusRequest?.let { req ->
+            runCatching { audioManager.abandonAudioFocusRequest(req) }
+        }
+        focusRequest = null
     }
 }
