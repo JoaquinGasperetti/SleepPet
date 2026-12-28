@@ -272,10 +272,8 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Lumi en tu reloj o banda", color = StarCyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "• Bandas cerradas (Galaxy Fit2/Fit3, Huawei, Garmin, Fitbit): reciben notificaciones cortas con imagen de Lumi (BigPictureStyle) y podés guardar un fondo para la esfera Foto.
-" +
-                        "• Wear OS (Galaxy Watch 4+, Pixel Watch, etc.): incluye app, Tile y Complication con sincronización en vivo.
-" +
+                    "• Bandas cerradas (Galaxy Fit2/Fit3, Huawei, Garmin, Fitbit): reciben notificaciones cortas con imagen de Lumi (BigPictureStyle) y podés guardar un fondo para la esfera Foto.\n" +
+                        "• Wear OS (Galaxy Watch 4+, Pixel Watch, etc.): incluye app, Tile y Complication con sincronización en vivo.\n" +
                         "• Amazfit (Zepp OS) y Xiaomi Smart Band (Vela): plantillas incluidas en /watch_companions.",
                     color = TextSecondary, fontSize = 11.sp, lineHeight = 16.sp
                 )

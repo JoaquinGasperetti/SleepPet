@@ -386,7 +386,7 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
 
     fun sendWatchPreviewNotification() {
         val current = _uiState.value
-        val sleepStr = current.latestRecord?.formattedDuration() ?: "—"
+        val sleepStr = current.sessions.firstOrNull()?.formattedDuration() ?: "—"
         val streak = current.gamification.streakDays
         WatchNotificationHelper.cacheLatestState(
             appContext, current.evaluation.mood, current.evaluation.score, sleepStr, streak
@@ -405,7 +405,7 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
 
     fun exportWatchWallpaper(format: WatchWallpaperFormat) {
         val current = _uiState.value
-        val sleepStr = current.latestRecord?.formattedDuration() ?: "—"
+        val sleepStr = current.sessions.firstOrNull()?.formattedDuration() ?: "—"
         val result = LumiWallpaperExporter.exportToGallery(
             context = appContext,
             mood = current.evaluation.mood,
