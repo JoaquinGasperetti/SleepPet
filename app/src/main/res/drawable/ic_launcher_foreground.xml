@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Aura suave -->
+    <path
+        android:fillColor="#3367E8F9"
+        android:pathData="M54,28c16.6,0 30,12.5 30,28s-13.4,28 -30,28s-30,-12.5 -30,-28s13.4,-28 30,-28z" />
+    <!-- Orejas -->
+    <path
+        android:fillColor="#FFE0F2FE"
+        android:pathData="M34,47 L28,28 L46,37 Z" />
+    <path
+        android:fillColor="#FFE0F2FE"
+        android:pathData="M74,47 L80,28 L62,37 Z" />
+    <!-- Cuerpo -->
+    <path
+        android:fillColor="#FFE0F2FE"
+        android:pathData="M54,34c13.3,0 24,9.8 24,22s-10.7,22 -24,22s-24,-9.8 -24,-22s10.7,-22 24,-22z" />
+    <!-- Mejillas -->
+    <path
+        android:fillColor="#77F472B6"
+        android:pathData="M39,60a3.4,3.4 0,1 0,6.8 0a3.4,3.4 0,1 0,-6.8 0M62.2,60a3.4,3.4 0,1 0,6.8 0a3.4,3.4 0,1 0,-6.8 0" />
+    <!-- Ojos -->
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M43.5,53a3.2,3.2 0,1 0,6.4 0a3.2,3.2 0,1 0,-6.4 0M58.1,53a3.2,3.2 0,1 0,6.4 0a3.2,3.2 0,1 0,-6.4 0" />
+    <!-- Sonrisa -->
+    <path
+        android:strokeColor="#FF0F172A"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M49,61 Q54,65.5 59,61" />
+    <!-- Destello estrella -->
+    <path
+        android:fillColor="#FF67E8F9"
+        android:pathData="M74,23 L75.5,27.5 L80,29 L75.5,30.5 L74,35 L72.5,30.5 L68,29 L72.5,27.5 Z" />
+</vector>

@@ -26,3 +26,10 @@ Versión actualizada sobre tu repositorio `joaquingasperetti/sleeppet`, conserva
 - **Notificaciones espejadas optimizadas:** `BedtimeNotificationReceiver` y `WatchNotificationHelper` ahora adjuntan imagen dinámica de Lumi (`NotificationCompat.BigPictureStyle` + `largeIcon`) con texto compacto legible en bandas angostas.
 - **Exportador de fondos a galería (`LumiWallpaperExporter`):** guarda PNG de Lumi en `Pictures/SleepPet` en formato **Banda (vertical 480×1100)** o **Reloj (cuadrado 480×480)** para esferas tipo *Foto* (Galaxy Fit2/Fit3, Xiaomi, Amazfit, Huawei, etc.).
 - **Plantillas en `watch_companions/`:** esqueletos listos para **Amazfit (Zepp OS)** y **Xiaomi Smart Band (Vela OS)**.
+
+## Novedades en v8
+- **Sincronización automática (`WorkManager`):** `HealthSyncWorker` actualiza widget, notificaciones y Wear OS cada 6 horas (activable/desactivable en Ajustes).
+- **Insights reales y deuda de sueño:** `HabitInsightsAnalyzer` cruza tus etiquetas de check-in con tu sueño y avisa si llevás 3+ noches cortas seguidas.
+- **Sonidos ambiente offline + timer:** lluvia suave, ruido marrón y ruido rosa sintetizados en local en la pestaña **Ritual**.
+- **Identidad visual y escenarios:** ícono adaptativo propio de Lumi (`:app` y `:wear`) y 4 escenarios desbloqueables por nivel (`LumiScene`).
+- **Respaldo JSON y privacidad:** exportación/restauración de progreso (`ProgressBackupManager`), guía rápida de Samsung Health y política de privacidad lista para Play Store en `PermissionsRationaleActivity`.

@@ -92,12 +92,13 @@ fun HomeScreen(
         )
     }
 
-    val bgTop = if (g.isTuckedInVisual) Color(0xFF0A0D20) else Color(0xFF141B40)
+    val bgTop = if (g.isTuckedInVisual) Color(0xFF070A18) else Color(g.equippedScene.topHex)
+    val bgBottom = if (g.isTuckedInVisual) NightBackground else Color(g.equippedScene.bottomHex)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(bgTop, NightBackground)))
+            .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally

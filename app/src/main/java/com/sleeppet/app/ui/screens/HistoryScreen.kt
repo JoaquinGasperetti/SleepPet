@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sleeppet.app.data.HabitInsightsAnalyzer
 import com.sleeppet.app.data.SleepScoreCalculator
 import com.sleeppet.app.data.StressLevel
 import com.sleeppet.app.ui.SleepPetUiState
@@ -44,6 +45,8 @@ fun HistoryScreen(state: SleepPetUiState) {
     val latest = state.sessions.firstOrNull()
     val w = state.wellness
     val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale("es", "AR"))
+    val insights = HabitInsightsAnalyzer.analyzeHabits(state.sessions, state.gamification.checkInHistory)
+    val debtAlert = HabitInsightsAnalyzer.detectSleepDebt(state.sessions, state.goal)
 
     LazyColumn(
         modifier = Modifier
@@ -55,6 +58,54 @@ fun HistoryScreen(state: SleepPetUiState) {
         item {
             Text("Progreso", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text("Sueño, pulsaciones, estrés y actividad", color = TextSecondary, fontSize = 13.sp)
+        }
+
+
+        // Alerta de deuda de sueño (3+ noches cortas seguidas)
+        if (debtAlert != null) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1F2B)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Alerta de deuda de sueño", color = CoralTired, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(debtAlert.message, color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
+            }
+        }
+
+        // Correlaciones con etiquetas del check-in
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NightSurface),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Insights de tus hábitos", color = StarCyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (insights.isEmpty()) {
+                        Text(
+                            "Completá algunos check-ins matutinos en Ritual para ver cómo influyen el café, las pantallas o el ejercicio en tu sueño.",
+                            color = TextSecondary, fontSize = 12.sp, lineHeight = 17.sp
+                        )
+                    } else {
+                        insights.forEach { insight ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    insight.title,
+                                    color = if (insight.isPositive) DreamMint else AmberYawn,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(insight.detail, color = TextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Vitalidad de hoy completa

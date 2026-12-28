@@ -28,6 +28,9 @@ import com.sleeppet.app.data.UserSleepGoal
 import com.sleeppet.app.notifications.BedtimeNotificationReceiver
 import com.sleeppet.app.notifications.SleepAlarmScheduler
 import com.sleeppet.app.widget.SleepPetWidgetProvider
+import com.sleeppet.app.worker.HealthSyncWorker
+import com.sleeppet.app.data.ProgressBackupManager
+import com.sleeppet.app.data.LumiScene
 import com.sleeppet.app.watch.WearDataSyncManager
 import com.sleeppet.app.watch.WatchWallpaperFormat
 import com.sleeppet.app.watch.WatchNotificationHelper
@@ -56,7 +59,8 @@ data class SleepPetUiState(
     val missions: List<DailyMission> = emptyList(),
     val statusMessage: String? = null,
     val tapReaction: String? = null,
-    val petTapCount: Int = 0
+    val petTapCount: Int = 0,
+    val backgroundSyncEnabled: Boolean = true
 )
 
 class SleepPetViewModel(application: Application) : AndroidViewModel(application) {
@@ -86,6 +90,9 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
                 diagnostics = HealthSyncDiagnostics(sdkStatusLabel = healthConnectManager.sdkStatusDescription())
             )
         }
+        val bgEnabled = HealthSyncWorker.isEnabled(appContext)
+        if (bgEnabled) HealthSyncWorker.schedulePeriodicSync(appContext)
+        _uiState.update { it.copy(backgroundSyncEnabled = bgEnabled) }
         refreshSystemStatus()
     }
 
@@ -200,6 +207,9 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
         val eval = SleepScoreCalculator.evaluate(primary, _uiState.value.sessions, finalGoal, profile.name, _uiState.value.wellness)
         _uiState.update { it.copy(profile = profile, goal = finalGoal, evaluation = eval) }
         applySchedules(finalGoal, eval, profile.name)
+        val bgEnabled = HealthSyncWorker.isEnabled(appContext)
+        if (bgEnabled) HealthSyncWorker.schedulePeriodicSync(appContext)
+        _uiState.update { it.copy(backgroundSyncEnabled = bgEnabled) }
         refreshSystemStatus()
     }
 
@@ -416,5 +426,48 @@ class SleepPetViewModel(application: Application) : AndroidViewModel(application
         )
         val msg = result.getOrElse { "No se pudo guardar el fondo: ${it.message}" }
         _uiState.update { it.copy(statusMessage = msg) }
+    }
+
+    fun onSceneClicked(scene: LumiScene) {
+        val (next, msg) = gamificationPrefs.selectScene(scene)
+        _uiState.update { it.copy(gamification = next, statusMessage = msg) }
+    }
+
+    fun setBackgroundSyncEnabled(enabled: Boolean) {
+        HealthSyncWorker.setEnabled(appContext, enabled)
+        _uiState.update {
+            it.copy(
+                backgroundSyncEnabled = enabled,
+                statusMessage = if (enabled) "Sync en segundo plano activada (cada 6 h)." else "Sync en segundo plano pausada."
+            )
+        }
+    }
+
+    fun shareProgressBackup() {
+        ProgressBackupManager.shareBackup(appContext)
+        _uiState.update { it.copy(statusMessage = "Abriendo selector para guardar o compartir el respaldo JSON.") }
+    }
+
+    fun restoreProgressBackup(rawJson: String) {
+        val result = ProgressBackupManager.importJson(appContext, rawJson)
+        result.onSuccess { msg ->
+            val profile = prefs.loadProfile()
+            val goal = prefs.loadGoal()
+            val gState = gamificationPrefs.load()
+            val latest = _uiState.value.sessions.firstOrNull()
+            val eval = SleepScoreCalculator.evaluate(latest, _uiState.value.sessions, goal, profile.name, _uiState.value.wellness)
+            _uiState.update {
+                it.copy(
+                    profile = profile,
+                    goal = goal,
+                    gamification = gState,
+                    evaluation = eval,
+                    missions = buildMissions(latest, it.wellness, goal, gState),
+                    statusMessage = msg
+                )
+            }
+        }.onFailure { err ->
+            _uiState.update { it.copy(statusMessage = "No se pudo restaurar: ${err.message}") }
+        }
     }
 }

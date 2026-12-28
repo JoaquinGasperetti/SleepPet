@@ -25,9 +25,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sleeppet.app.audio.AmbientSoundPlayer
+import com.sleeppet.app.audio.AmbientSoundType
+import com.sleeppet.app.data.LumiScene
 import com.sleeppet.app.data.MorningFeeling
 import com.sleeppet.app.data.PetAccessory
 import com.sleeppet.app.data.SleepScoreCalculator
@@ -57,6 +64,7 @@ fun RitualScreen(
     state: SleepPetUiState,
     onSaveCheckIn: (MorningFeeling, Set<String>) -> Unit,
     onAccessoryClick: (PetAccessory) -> Unit,
+    onSceneClick: (LumiScene) -> Unit,
     onUpdateGoal: ((UserSleepGoal) -> UserSleepGoal) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit
@@ -64,6 +72,12 @@ fun RitualScreen(
     val g = state.gamification
     val eval = state.evaluation
     var selectedTags by remember(g.todayCheckIn?.date) { mutableStateOf(g.todayCheckIn?.tags ?: emptySet()) }
+    val soundPlayer = remember { AmbientSoundPlayer() }
+    var isPlayingSound by remember { mutableStateOf(false) }
+    var selectedSound by remember { mutableStateOf(AmbientSoundType.RAIN) }
+    var selectedTimerMin by remember { mutableStateOf<Int?>(30) }
+    var soundVolume by remember { mutableStateOf(0.45f) }
+    DisposableEffect(Unit) { onDispose { soundPlayer.stop() } }
     val recBedStr = SleepScoreCalculator.formatTime(eval.recommendedBedtime.hour, eval.recommendedBedtime.minute)
     val wakeStr = SleepScoreCalculator.formatTime(state.goal.targetWakeHour, state.goal.targetWakeMinute)
 
@@ -255,6 +269,94 @@ fun RitualScreen(
                             onUpdateGoal { it.copy(wakeAlarmEnabled = enabled) }
                         }
                     )
+                }
+            }
+        }
+
+
+        // Sonidos ambiente offline + temporizador
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NightSurface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Sonidos para dormir", color = StarCyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AmbientSoundType.entries.forEach { sound ->
+                        FilterChip(
+                            selected = selectedSound == sound,
+                            onClick = {
+                                selectedSound = sound
+                                if (isPlayingSound) {
+                                    soundPlayer.start(sound, selectedTimerMin) { isPlayingSound = false }
+                                }
+                            },
+                            label = { Text(sound.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(15 to "15m", 30 to "30m", 60 to "60m", null to "Sin fin").forEach { (mins, label) ->
+                        FilterChip(
+                            selected = selectedTimerMin == mins,
+                            onClick = { selectedTimerMin = mins },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Text("Volumen: ${(soundVolume * 100).toInt()}%", color = TextSecondary, fontSize = 11.sp)
+                Slider(
+                    value = soundVolume,
+                    onValueChange = {
+                        soundVolume = it
+                        soundPlayer.setVolume(it)
+                    },
+                    valueRange = 0.05f..1f
+                )
+                Button(
+                    onClick = {
+                        if (isPlayingSound) {
+                            soundPlayer.stop()
+                            isPlayingSound = false
+                        } else {
+                            soundPlayer.setVolume(soundVolume)
+                            soundPlayer.start(selectedSound, selectedTimerMin) { isPlayingSound = false }
+                            isPlayingSound = true
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isPlayingSound) AmberYawn else MoonLavender)
+                ) {
+                    Text(if (isPlayingSound) "Detener sonido" else "Reproducir ${selectedSound.label}")
+                }
+            }
+        }
+
+        // Escenarios desbloqueables para el cuarto de Lumi
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NightSurface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Escenario de Lumi (Nivel ${g.level})", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LumiScene.entries.forEach { scene ->
+                        val unlocked = g.level >= scene.requiredLevel
+                        val label = if (unlocked) scene.label else "${scene.label} (Nv.${scene.requiredLevel})"
+                        FilterChip(
+                            selected = g.equippedScene == scene,
+                            onClick = { onSceneClick(scene) },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
                 }
             }
         }

@@ -145,6 +145,7 @@ private fun SleepPetApp(viewModel: SleepPetViewModel) {
                     state = state,
                     onSaveCheckIn = viewModel::onSaveCheckIn,
                     onAccessoryClick = viewModel::onAccessoryClicked,
+                    onSceneClick = viewModel::onSceneClicked,
                     onUpdateGoal = viewModel::updateGoal,
                     onRequestNotificationPermission = requestNotifications,
                     onOpenExactAlarmSettings = { SleepAlarmScheduler.openExactAlarmSettings(context) }
@@ -166,7 +167,10 @@ private fun SleepPetApp(viewModel: SleepPetViewModel) {
                     onTestNotification = viewModel::sendTestBedtimeNotification,
                     onTestAlarm = viewModel::sendTestWakeAlarm,
                     onSendWatchPreview = viewModel::sendWatchPreviewNotification,
-                    onExportWatchWallpaper = viewModel::exportWatchWallpaper
+                    onExportWatchWallpaper = viewModel::exportWatchWallpaper,
+                    onToggleBackgroundSync = viewModel::setBackgroundSyncEnabled,
+                    onShareBackup = viewModel::shareProgressBackup,
+                    onRestoreBackup = viewModel::restoreProgressBackup
                 )
             }
         }

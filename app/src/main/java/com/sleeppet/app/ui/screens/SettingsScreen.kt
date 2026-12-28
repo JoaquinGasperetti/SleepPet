@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,10 +64,39 @@ fun SettingsScreen(
     onTestNotification: () -> Unit,
     onTestAlarm: () -> Unit,
     onSendWatchPreview: () -> Unit,
-    onExportWatchWallpaper: (WatchWallpaperFormat) -> Unit
+    onExportWatchWallpaper: (WatchWallpaperFormat) -> Unit,
+    onToggleBackgroundSync: (Boolean) -> Unit,
+    onShareBackup: () -> Unit,
+    onRestoreBackup: (String) -> Unit
 ) {
     var editName by remember(state.profile.name) { mutableStateOf(state.profile.name) }
     var editAge by remember(state.profile.age) { mutableStateOf(state.profile.age.toString()) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    var restoreJsonText by remember { mutableStateOf("") }
+    if (showRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreDialog = false },
+            title = { Text("Restaurar respaldo JSON") },
+            text = {
+                OutlinedTextField(
+                    value = restoreJsonText,
+                    onValueChange = { restoreJsonText = it },
+                    label = { Text("Pegá tu JSON de SleepPet") },
+                    modifier = Modifier.fillMaxWidth().height(150.dp)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRestoreBackup(restoreJsonText)
+                    showRestoreDialog = false
+                    restoreJsonText = ""
+                }) { Text("Restaurar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreDialog = false }) { Text("Cancelar") }
+            }
+        )
+    }
     val timeFmt = DateTimeFormatter.ofPattern("dd/MM HH:mm:ss").withZone(ZoneId.systemDefault())
     val diag = state.diagnostics
 
@@ -262,6 +293,40 @@ fun SettingsScreen(
             }
         }
 
+
+
+        // Sync en segundo plano y respaldo para testers
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NightSurface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Segundo plano y respaldo", color = StarCyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sincronización automática (cada 6 h)", color = TextPrimary, fontSize = 13.sp)
+                        Text("Mantiene al día el widget, notificaciones y Wear OS.", color = TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = state.backgroundSyncEnabled,
+                        onCheckedChange = onToggleBackgroundSync
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onShareBackup, modifier = Modifier.weight(1f)) {
+                        Text("Exportar JSON", fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { showRestoreDialog = true }, modifier = Modifier.weight(1f)) {
+                        Text("Restaurar JSON", fontSize = 12.sp)
+                    }
+                }
+                Text(
+                    "Guía rápida Samsung: Samsung Health → ⋮ → Ajustes → Health Connect → activar escritura de Sueño, FC y Actividad, y desactivar optimización de batería.",
+                    color = AmberYawn, fontSize = 11.sp, lineHeight = 15.sp
+                )
+            }
+        }
 
         // Relojes y Bandas (multi-ecosistema)
         Card(
